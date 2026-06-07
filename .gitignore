@@ -82,6 +82,11 @@ id_rsa.pub
 *.pem
 *.key
 
+# Relay server runtime data
+relay-server/trust_relationships.json
+relay-server/backups/
+relay-server/ssl/
+
 # Android signing
 *.jks
 *.keystore
