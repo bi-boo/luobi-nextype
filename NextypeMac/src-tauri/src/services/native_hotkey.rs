@@ -16,6 +16,7 @@
 #![allow(non_upper_case_globals)]
 
 use parking_lot::RwLock;
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
@@ -368,6 +369,12 @@ fn keycodes_equivalent(a: u16, b: u16) -> bool {
     (a == 36 && b == 76) || (a == 76 && b == 36)
 }
 
+/// macOS 在 Fn+Return 时可能紧接着上报 36/76 两个不同 keycode。
+/// 只过滤这组跨 keycode 重复，不能按时间窗口误吞其他快捷键。
+fn is_fn_return_duplicate(a: u16, b: u16) -> bool {
+    (a == 36 && b == 76) || (a == 76 && b == 36)
+}
+
 /// 检查 accelerator 是否包含 Fn 键
 pub fn is_fn_shortcut(accelerator: &str) -> bool {
     accelerator == "Fn" || accelerator.starts_with("Fn+")
@@ -412,8 +419,14 @@ struct GlobalMonitorInternalState {
     had_key_down_since_fn: bool,
     /// 当前按住的长按动作名（用于 KeyUp 时发送 touch_up）
     active_longpress: Option<String>,
-    /// 上次 keyDown 触发的时间戳（用于过滤 Fn+Return 产生的重复 keyDown）
-    last_keydown_trigger: Option<std::time::Instant>,
+    /// 上次触发的时间和 keycode（只用于过滤 Fn+Return 的 36/76 双事件）
+    last_keydown_trigger: Option<(std::time::Instant, u16)>,
+}
+
+#[derive(Debug)]
+enum LongpressDispatchEvent {
+    Pressed(String),
+    Released(String),
 }
 
 // ============================================================
@@ -434,15 +447,21 @@ struct FnShortcutEntry {
 
 pub struct NativeFnHotkey {
     registered: Arc<RwLock<Vec<FnShortcutEntry>>>,
-    recording_monitor: Arc<RwLock<Option<*mut std::ffi::c_void>>>,
+    recording_monitor: Arc<AtomicPtr<std::ffi::c_void>>,
     recording_state: Arc<RwLock<RecordingInternalState>>,
+    recording_lifecycle: Arc<std::sync::Mutex<()>>,
     tap_runloop: Arc<RwLock<Option<CFRunLoop>>>,
     /// CGEventTap 的 Mach port 指针，用于在 stop 时先禁用 tap 避免吞按键
-    tap_port: Arc<std::sync::atomic::AtomicPtr<std::ffi::c_void>>,
+    tap_port: Arc<AtomicPtr<std::ffi::c_void>>,
     /// 标记是否有等待权限的监听器线程（用于应用激活时触发重试）
-    pending_listener: Arc<std::sync::atomic::AtomicBool>,
+    pending_listener: Arc<AtomicBool>,
     /// 用于唤醒等待权限的线程
     pending_notify: Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+    /// 启停代次用于取消旧等待线程；生命周期锁封闭“安装 tap / 停止 tap”的竞态窗口。
+    listener_generation: Arc<AtomicU64>,
+    listener_lifecycle: Arc<std::sync::Mutex<()>>,
+    /// CGEventTap 回调只负责入队，Press/Release 由单一 worker 严格串行。
+    longpress_dispatch: tokio::sync::mpsc::UnboundedSender<LongpressDispatchEvent>,
     app_handle: AppHandle,
 }
 
@@ -461,14 +480,64 @@ unsafe impl Sync for NativeFnHotkey {}
 
 impl NativeFnHotkey {
     pub fn new(app_handle: AppHandle) -> Self {
+        let (longpress_dispatch, mut longpress_events) =
+            tokio::sync::mpsc::unbounded_channel::<LongpressDispatchEvent>();
+        let worker_app = app_handle.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut active_action: Option<String> = None;
+            while let Some(event) = longpress_events.recv().await {
+                match event {
+                    LongpressDispatchEvent::Pressed(action) => {
+                        if active_action.as_deref() == Some(action.as_str()) {
+                            continue;
+                        }
+                        if let Some(previous) = active_action.replace(action.clone()) {
+                            let _ = super::hotkey_manager::handle_hotkey_release_public(
+                                &worker_app,
+                                &previous,
+                            )
+                            .await;
+                        }
+                        if let Err(error) =
+                            super::hotkey_manager::handle_hotkey_press_public(&worker_app, &action)
+                                .await
+                        {
+                            tracing::error!("❌ 处理长按按下失败: {}", error);
+                        }
+                    }
+                    LongpressDispatchEvent::Released(action) => {
+                        if active_action.as_deref() == Some(action.as_str()) {
+                            if let Err(error) = super::hotkey_manager::handle_hotkey_release_public(
+                                &worker_app,
+                                &action,
+                            )
+                            .await
+                            {
+                                tracing::error!("❌ 处理长按释放失败: {}", error);
+                            }
+                            active_action = None;
+                        }
+                    }
+                }
+            }
+            if let Some(action) = active_action {
+                let _ =
+                    super::hotkey_manager::handle_hotkey_release_public(&worker_app, &action).await;
+            }
+        });
+
         Self {
             registered: Arc::new(RwLock::new(Vec::new())),
-            recording_monitor: Arc::new(RwLock::new(None)),
+            recording_monitor: Arc::new(AtomicPtr::new(std::ptr::null_mut())),
             recording_state: Arc::new(RwLock::new(RecordingInternalState::default())),
+            recording_lifecycle: Arc::new(std::sync::Mutex::new(())),
             tap_runloop: Arc::new(RwLock::new(None)),
-            tap_port: Arc::new(std::sync::atomic::AtomicPtr::new(std::ptr::null_mut())),
-            pending_listener: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            tap_port: Arc::new(AtomicPtr::new(std::ptr::null_mut())),
+            pending_listener: Arc::new(AtomicBool::new(false)),
             pending_notify: Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new())),
+            listener_generation: Arc::new(AtomicU64::new(0)),
+            listener_lifecycle: Arc::new(std::sync::Mutex::new(())),
+            longpress_dispatch,
             app_handle,
         }
     }
@@ -480,7 +549,11 @@ impl NativeFnHotkey {
     /// 开始录入：安装 NSEvent 本地键盘事件监听器
     /// 同时监听 keyDown (1<<10) 和 flagsChanged (1<<12)
     pub fn start_recording(&self) -> Result<(), String> {
-        self.stop_recording()?;
+        let _lifecycle_guard = self
+            .recording_lifecycle
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        self.remove_recording_monitor()?;
 
         // 重置录入状态
         *self.recording_state.write() = RecordingInternalState::default();
@@ -525,10 +598,8 @@ impl NativeFnHotkey {
                     } else {
                         // 所有修饰键释放：如果 peak 包含 Fn 且没按过主键，完成录入
                         if state.peak_modifiers.r#fn && !state.had_key_down {
-                            let accelerator =
-                                build_accelerator(&state.peak_modifiers, None);
-                            let display_str =
-                                build_display(&state.peak_modifiers, None);
+                            let accelerator = build_accelerator(&state.peak_modifiers, None);
+                            let display_str = build_display(&state.peak_modifiers, None);
 
                             tracing::info!(
                                 "🎹 原生录入（纯修饰键）: accelerator={}, display={}",
@@ -607,7 +678,8 @@ impl NativeFnHotkey {
 
             if let Some(monitor_obj) = monitor {
                 let raw_ptr = Retained::into_raw(monitor_obj) as *mut std::ffi::c_void;
-                *monitor_ref.write() = Some(raw_ptr);
+                let previous = monitor_ref.swap(raw_ptr, Ordering::SeqCst);
+                debug_assert!(previous.is_null(), "录入监听器应已在生命周期锁内移除");
                 tracing::info!("🎹 原生按键录入监听器已启动（keyDown + flagsChanged）");
             } else {
                 return Err("安装 NSEvent 本地监听器失败".to_string());
@@ -619,15 +691,23 @@ impl NativeFnHotkey {
 
     /// 停止录入
     pub fn stop_recording(&self) -> Result<(), String> {
-        let mut monitor_ref = self.recording_monitor.write();
-        if let Some(monitor_ptr) = monitor_ref.take() {
+        let _lifecycle_guard = self
+            .recording_lifecycle
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        self.remove_recording_monitor()
+    }
+
+    fn remove_recording_monitor(&self) -> Result<(), String> {
+        let monitor_ptr = self
+            .recording_monitor
+            .swap(std::ptr::null_mut(), Ordering::SeqCst);
+        if !monitor_ptr.is_null() {
             unsafe {
                 use objc2_foundation::NSObject;
-                let monitor_obj =
-                    objc2::rc::Retained::from_raw(monitor_ptr as *mut NSObject);
+                let monitor_obj = objc2::rc::Retained::from_raw(monitor_ptr as *mut NSObject);
                 if let Some(obj) = monitor_obj {
-                    let _: () =
-                        objc2::msg_send![objc2::class!(NSEvent), removeMonitor: &*obj];
+                    let _: () = objc2::msg_send![objc2::class!(NSEvent), removeMonitor: &*obj];
                     tracing::info!("🎹 原生按键录入监听器已停止");
                 }
             }
@@ -641,7 +721,12 @@ impl NativeFnHotkey {
 
     /// 注册一个快捷键到全局监听列表
     /// is_longpress=true 时允许非 Fn 快捷键也注册到 CGEventTap（需要 KeyUp 支持）
-    pub fn register(&self, action: String, accelerator: String, is_longpress: bool) -> Result<(), String> {
+    pub fn register(
+        &self,
+        action: String,
+        accelerator: String,
+        is_longpress: bool,
+    ) -> Result<(), String> {
         let (modifiers, keycode) = parse_accelerator(&accelerator)
             .ok_or_else(|| format!("无法解析快捷键: {}", accelerator))?;
 
@@ -659,12 +744,26 @@ impl NativeFnHotkey {
         };
 
         self.registered.write().push(entry);
-        tracing::info!("✅ 快捷键已注册到 CGEventTap: {} (longpress={})", accelerator, is_longpress);
+        tracing::info!(
+            "✅ 快捷键已注册到 CGEventTap: {} (longpress={})",
+            accelerator,
+            is_longpress
+        );
         Ok(())
     }
 
     pub fn unregister(&self, action: &str) {
+        let was_longpress = self
+            .registered
+            .read()
+            .iter()
+            .any(|entry| entry.action == action && entry.is_longpress);
         self.registered.write().retain(|e| e.action != action);
+        if was_longpress {
+            let _ = self
+                .longpress_dispatch
+                .send(LongpressDispatchEvent::Released(action.to_string()));
+        }
     }
 
     /// 启动 CGEventTap 全局监听线程
@@ -672,6 +771,7 @@ impl NativeFnHotkey {
     /// 如果缺少辅助功能权限，会自动等待权限授予后重试（指数退避，最长 5 分钟）
     pub fn start_global_listener(&self) -> Result<(), String> {
         self.stop_global_listener();
+        let generation = self.listener_generation.load(Ordering::SeqCst);
 
         let registered = self.registered.clone();
         let app_handle = self.app_handle.clone();
@@ -679,10 +779,16 @@ impl NativeFnHotkey {
         let tap_port_ref = self.tap_port.clone();
         let pending_listener = self.pending_listener.clone();
         let pending_notify = self.pending_notify.clone();
+        let listener_generation = self.listener_generation.clone();
+        let listener_lifecycle = self.listener_lifecycle.clone();
+        let longpress_dispatch = self.longpress_dispatch.clone();
 
         std::thread::spawn(move || {
-            use std::sync::atomic::Ordering;
             use std::time::{Duration, Instant};
+
+            if listener_generation.load(Ordering::SeqCst) != generation {
+                return;
+            }
 
             let max_wait = Duration::from_secs(5 * 60); // 最长等待 5 分钟
             let start_time = Instant::now();
@@ -691,17 +797,32 @@ impl NativeFnHotkey {
 
             // 如果没有辅助功能权限，先等待权限授予
             if !is_accessibility_trusted() {
-                tracing::warn!(
-                    "⚠️ 缺少辅助功能权限，CGEventTap 将在权限授予后自动启动"
-                );
-                pending_listener.store(true, Ordering::SeqCst);
+                tracing::warn!("⚠️ 缺少辅助功能权限，CGEventTap 将在权限授予后自动启动");
+                {
+                    let _lifecycle_guard = listener_lifecycle
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
+                    if listener_generation.load(Ordering::SeqCst) != generation {
+                        return;
+                    }
+                    pending_listener.store(true, Ordering::SeqCst);
+                }
 
                 loop {
+                    if listener_generation.load(Ordering::SeqCst) != generation {
+                        return;
+                    }
+
                     if start_time.elapsed() >= max_wait {
                         tracing::warn!(
                             "⏰ 等待辅助功能权限超时（5 分钟），停止自动重试。请授权后重启应用"
                         );
-                        pending_listener.store(false, Ordering::SeqCst);
+                        let _lifecycle_guard = listener_lifecycle
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner());
+                        if listener_generation.load(Ordering::SeqCst) == generation {
+                            pending_listener.store(false, Ordering::SeqCst);
+                        }
                         return;
                     }
 
@@ -710,10 +831,16 @@ impl NativeFnHotkey {
                         let (lock, cvar) = &*pending_notify;
                         let mut notified = lock.lock().unwrap_or_else(|e| e.into_inner());
                         if !*notified {
-                            let _ = cvar.wait_timeout(notified, interval).unwrap_or_else(|e| e.into_inner());
+                            let _ = cvar
+                                .wait_timeout(notified, interval)
+                                .unwrap_or_else(|e| e.into_inner());
                         } else {
                             *notified = false;
                         }
+                    }
+
+                    if listener_generation.load(Ordering::SeqCst) != generation {
+                        return;
                     }
 
                     if is_accessibility_trusted() {
@@ -725,7 +852,16 @@ impl NativeFnHotkey {
                     interval = (interval * 2).min(max_interval);
                 }
 
-                pending_listener.store(false, Ordering::SeqCst);
+                let _lifecycle_guard = listener_lifecycle
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                if listener_generation.load(Ordering::SeqCst) == generation {
+                    pending_listener.store(false, Ordering::SeqCst);
+                }
+            }
+
+            if listener_generation.load(Ordering::SeqCst) != generation {
+                return;
             }
 
             // 权限已就绪，创建 CGEventTap
@@ -734,13 +870,24 @@ impl NativeFnHotkey {
             // 用于在回调和 stop_global_listener 中访问 tap 的 Mach port
             let tap_port_ptr = tap_port_ref;
             let tap_port_for_callback = tap_port_ptr.clone();
+            let listener_generation_for_callback = listener_generation.clone();
+            let listener_lifecycle_for_callback = listener_lifecycle.clone();
 
             let tap = CGEventTap::new(
                 CGEventTapLocation::Session,
                 CGEventTapPlacement::HeadInsertEventTap,
                 CGEventTapOptions::Default, // Default 模式，可以消费事件
-                vec![CGEventType::KeyDown, CGEventType::KeyUp, CGEventType::FlagsChanged],
+                vec![
+                    CGEventType::KeyDown,
+                    CGEventType::KeyUp,
+                    CGEventType::FlagsChanged,
+                ],
                 move |_proxy, _event_type, event| {
+                    // 已被新一代监听器替换时只放行事件，绝不能继续吞键或重启旧 tap。
+                    if listener_generation_for_callback.load(Ordering::SeqCst) != generation {
+                        return Some(event.clone());
+                    }
+
                     // 检测 CGEventTap 被系统禁用（锁屏/睡眠唤醒时 macOS 可能触发）
                     let event_type_u32 = _event_type as u32;
                     if event_type_u32 == 0xFFFFFFFE || event_type_u32 == 0xFFFFFFFF {
@@ -748,14 +895,16 @@ impl NativeFnHotkey {
                             "⚠️ CGEventTap 被系统禁用 (0x{:X})，正在重新启用...",
                             event_type_u32
                         );
-                        let port = tap_port_for_callback
-                            .load(std::sync::atomic::Ordering::SeqCst);
+                        let _lifecycle_guard = listener_lifecycle_for_callback
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner());
+                        if listener_generation_for_callback.load(Ordering::SeqCst) != generation {
+                            return None;
+                        }
+                        let port = tap_port_for_callback.load(std::sync::atomic::Ordering::SeqCst);
                         if !port.is_null() {
                             extern "C" {
-                                fn CGEventTapEnable(
-                                    tap: *mut std::ffi::c_void,
-                                    enable: bool,
-                                );
+                                fn CGEventTapEnable(tap: *mut std::ffi::c_void, enable: bool);
                             }
                             unsafe {
                                 CGEventTapEnable(port, true);
@@ -799,22 +948,12 @@ impl NativeFnHotkey {
                             tracing::info!("🔔 长按快捷键释放 (KeyUp): {}", active_action);
                             state.active_longpress = None;
 
-                            let app_inner = app_handle.clone();
                             let action_inner = active_action.clone();
-                            tauri::async_runtime::spawn(async move {
-                                if let Err(e) =
-                                    super::hotkey_manager::handle_hotkey_release_public(
-                                        &app_inner,
-                                        &action_inner,
-                                    )
-                                    .await
-                                {
-                                    tracing::error!(
-                                        "❌ 处理长按释放失败: {}",
-                                        e
-                                    );
-                                }
-                            });
+                            if let Err(error) = longpress_dispatch
+                                .send(LongpressDispatchEvent::Released(action_inner))
+                            {
+                                tracing::error!("❌ 长按释放事件入队失败: {}", error);
+                            }
                             return None;
                         }
                         return Some(event.clone());
@@ -846,25 +985,18 @@ impl NativeFnHotkey {
                                     && entry.modifiers.matches(&current_mods)
                             });
                             if !still_matches {
-                                tracing::info!("🔔 长按快捷键释放 (FlagsChanged): {}", active_action);
-                                let app_inner = app_handle.clone();
+                                tracing::info!(
+                                    "🔔 长按快捷键释放 (FlagsChanged): {}",
+                                    active_action
+                                );
                                 let action_inner = active_action.clone();
                                 state.active_longpress = None;
                                 drop(entries);
-                                tauri::async_runtime::spawn(async move {
-                                    if let Err(e) =
-                                        super::hotkey_manager::handle_hotkey_release_public(
-                                            &app_inner,
-                                            &action_inner,
-                                        )
-                                        .await
-                                    {
-                                        tracing::error!(
-                                            "❌ 处理长按释放失败: {}",
-                                            e
-                                        );
-                                    }
-                                });
+                                if let Err(error) = longpress_dispatch
+                                    .send(LongpressDispatchEvent::Released(action_inner))
+                                {
+                                    tracing::error!("❌ 长按释放事件入队失败: {}", error);
+                                }
                                 state.previous_modifiers = current_mods;
                                 return None;
                             }
@@ -890,7 +1022,7 @@ impl NativeFnHotkey {
                                     && !entry.is_longpress                            // 非 longpress
                                     && entry.modifiers.matches(&current_mods)         // 精确匹配当前状态
                                     && !entry.modifiers.matches(&state.previous_modifiers)  // 之前不匹配（按下新修饰键）
-                                    && !state.had_key_down_since_fn                  // 没有主键被按下
+                                    && !state.had_key_down_since_fn // 没有主键被按下
                             });
 
                             if let Some(entry) = matched_shortcut {
@@ -930,12 +1062,8 @@ impl NativeFnHotkey {
                                         continue;
                                     }
 
-                                    tracing::info!(
-                                        "🔔 Fn 纯修饰键快捷键触发: {}",
-                                        entry.action
-                                    );
-                                    let _ = app_handle
-                                        .emit("hotkey_triggered", &entry.action);
+                                    tracing::info!("🔔 Fn 纯修饰键快捷键触发: {}", entry.action);
+                                    let _ = app_handle.emit("hotkey_triggered", &entry.action);
 
                                     let app_inner = app_handle.clone();
                                     let action_inner = entry.action.clone();
@@ -947,10 +1075,7 @@ impl NativeFnHotkey {
                                             )
                                             .await
                                         {
-                                            tracing::error!(
-                                                "❌ 处理 Fn 快捷键动作失败: {}",
-                                                e
-                                            );
+                                            tracing::error!("❌ 处理 Fn 快捷键动作失败: {}", e);
                                         }
                                     });
                                     break;
@@ -976,25 +1101,14 @@ impl NativeFnHotkey {
                                     );
                                     state.active_longpress = Some(entry.action.clone());
 
-                                    let _ = app_handle
-                                        .emit("hotkey_triggered", &entry.action);
+                                    let _ = app_handle.emit("hotkey_triggered", &entry.action);
 
-                                    let app_inner = app_handle.clone();
                                     let action_inner = entry.action.clone();
-                                    tauri::async_runtime::spawn(async move {
-                                        if let Err(e) =
-                                            super::hotkey_manager::handle_hotkey_press_public(
-                                                &app_inner,
-                                                &action_inner,
-                                            )
-                                            .await
-                                        {
-                                            tracing::error!(
-                                                "❌ 处理长按按下失败: {}",
-                                                e
-                                            );
-                                        }
-                                    });
+                                    if let Err(error) = longpress_dispatch
+                                        .send(LongpressDispatchEvent::Pressed(action_inner))
+                                    {
+                                        tracing::error!("❌ 长按按下事件入队失败: {}", error);
+                                    }
                                     // 屏蔽修饰键副作用：剥离标志 + 修改 keycode
                                     let raw_flags = event.get_flags().bits();
                                     let fn_only = raw_flags & FN_KEY_FLAG;
@@ -1027,9 +1141,11 @@ impl NativeFnHotkey {
                             return None;
                         }
 
-                        // 过滤 Fn+Return 产生的重复 keyDown（keycode 36 和 76 间隔极短）
-                        if let Some(last) = state.last_keydown_trigger {
-                            if last.elapsed().as_millis() < 50 {
+                        // 只过滤 Fn+Return 产生的 36/76 双事件；其他快捷键即使紧邻也不能误吞。
+                        if let Some((last, last_keycode)) = state.last_keydown_trigger {
+                            if is_fn_return_duplicate(last_keycode, keycode_raw)
+                                && last.elapsed().as_millis() < 50
+                            {
                                 return None;
                             }
                         }
@@ -1049,7 +1165,8 @@ impl NativeFnHotkey {
                             // 3. keycode 76 (numpad Enter) 只能由 Fn+Return 产生
                             let fn_implied = current_mods.r#fn
                                 || fn_held_from_flags
-                                || (keycode_raw == 76 && keycodes_equivalent(entry_keycode, keycode_raw));
+                                || (keycode_raw == 76
+                                    && keycodes_equivalent(entry_keycode, keycode_raw));
 
                             // 非 Fn 的 longpress 条目不要求 Fn 键
                             let fn_ok = if entry.modifiers.r#fn {
@@ -1071,34 +1188,40 @@ impl NativeFnHotkey {
                                     entry.is_longpress,
                                     keycode_raw
                                 );
-                                let _ = app_handle
-                                    .emit("hotkey_triggered", &entry.action);
+                                let _ = app_handle.emit("hotkey_triggered", &entry.action);
 
                                 if entry.is_longpress {
                                     let mut state = monitor_state.write();
                                     state.active_longpress = Some(entry.action.clone());
-                                    state.last_keydown_trigger = Some(std::time::Instant::now());
+                                    state.last_keydown_trigger =
+                                        Some((std::time::Instant::now(), keycode_raw));
                                 } else {
                                     let mut state = monitor_state.write();
-                                    state.last_keydown_trigger = Some(std::time::Instant::now());
+                                    state.last_keydown_trigger =
+                                        Some((std::time::Instant::now(), keycode_raw));
                                 }
 
-                                let app_inner = app_handle.clone();
                                 let action_inner = entry.action.clone();
-                                tauri::async_runtime::spawn(async move {
-                                    if let Err(e) =
-                                        super::hotkey_manager::handle_hotkey_press_public(
-                                            &app_inner,
-                                            &action_inner,
-                                        )
-                                        .await
+                                if entry.is_longpress {
+                                    if let Err(error) = longpress_dispatch
+                                        .send(LongpressDispatchEvent::Pressed(action_inner))
                                     {
-                                        tracing::error!(
-                                            "❌ 处理快捷键动作失败: {}",
-                                            e
-                                        );
+                                        tracing::error!("❌ 长按按下事件入队失败: {}", error);
                                     }
-                                });
+                                } else {
+                                    let app_inner = app_handle.clone();
+                                    tauri::async_runtime::spawn(async move {
+                                        if let Err(e) =
+                                            super::hotkey_manager::handle_hotkey_press_public(
+                                                &app_inner,
+                                                &action_inner,
+                                            )
+                                            .await
+                                        {
+                                            tracing::error!("❌ 处理快捷键动作失败: {}", e);
+                                        }
+                                    });
+                                }
 
                                 // 消费事件���修改 keycode 为无害值并返回 None
                                 // 双重保险：即使 None 未能消费事件，修改后的 keycode 也不会产生回车
@@ -1118,39 +1241,56 @@ impl NativeFnHotkey {
 
             match tap {
                 Ok(tap) => {
-                    // 存储 CFMachPort 原始指针，供回调中重新启用 tap 使用
                     use core_foundation::base::TCFType;
-                    tap_port_ptr.store(
-                        tap.mach_port.as_concrete_TypeRef() as *mut std::ffi::c_void,
-                        std::sync::atomic::Ordering::SeqCst,
+                    let tap_port = tap.mach_port.as_concrete_TypeRef() as *mut std::ffi::c_void;
+                    let loop_source = match tap.mach_port.create_runloop_source(0) {
+                        Ok(source) => source,
+                        Err(_) => {
+                            tracing::error!("❌ 创建 RunLoop source 失败");
+                            return;
+                        }
+                    };
+                    let current_loop = CFRunLoop::get_current();
+
+                    // 安装与 stop 共用生命周期锁，避免 stop 已返回后旧线程又启用 tap。
+                    {
+                        let _lifecycle_guard = listener_lifecycle
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner());
+                        if listener_generation.load(Ordering::SeqCst) != generation {
+                            return;
+                        }
+
+                        unsafe {
+                            current_loop.add_source(&loop_source, kCFRunLoopCommonModes);
+                        }
+                        tap_port_ptr.store(tap_port, Ordering::SeqCst);
+                        tap.enable();
+                        *runloop_ref.write() = Some(current_loop.clone());
+                    }
+
+                    tracing::info!(
+                        "🌐 CGEventTap 全局快捷键监听已启动（Default 模式，keyDown + keyUp + flagsChanged）"
                     );
 
-                    unsafe {
-                        let loop_source =
-                            match tap.mach_port.create_runloop_source(0) {
-                                Ok(src) => src,
-                                Err(_) => {
-                                    tracing::error!("❌ 创建 RunLoop source 失败");
-                                    return;
-                                }
-                            };
-                        let current_loop = CFRunLoop::get_current();
-                        current_loop.add_source(&loop_source, kCFRunLoopCommonModes);
-                        tap.enable();
+                    CFRunLoop::run_current();
 
-                        *runloop_ref.write() = Some(current_loop.clone());
-
-                        tracing::info!(
-                            "🌐 CGEventTap 全局快捷键监听已启动（Default 模式，keyDown + keyUp + flagsChanged）"
+                    // 仅当前代次可以清理共享槽位，旧线程退出时不能覆盖新监听器。
+                    let _lifecycle_guard = listener_lifecycle
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
+                    if listener_generation.load(Ordering::SeqCst) == generation {
+                        let _ = tap_port_ptr.compare_exchange(
+                            tap_port,
+                            std::ptr::null_mut(),
+                            Ordering::SeqCst,
+                            Ordering::SeqCst,
                         );
-
-                        CFRunLoop::run_current();
+                        runloop_ref.write().take();
                     }
                 }
                 Err(()) => {
-                    tracing::error!(
-                        "❌ 创建 CGEventTap 失败（权限已授予但创建仍失败）"
-                    );
+                    tracing::error!("❌ 创建 CGEventTap 失败（权限已授予但创建仍失败）");
                 }
             }
         });
@@ -1159,8 +1299,23 @@ impl NativeFnHotkey {
     }
 
     pub fn stop_global_listener(&self) {
+        let _lifecycle_guard = self
+            .listener_lifecycle
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+
+        // 先取消旧代次并唤醒权限等待线程，保证它不能在 stop 返回后继续安装 tap。
+        self.listener_generation.fetch_add(1, Ordering::SeqCst);
+        self.pending_listener.store(false, Ordering::SeqCst);
+        {
+            let (lock, cvar) = &*self.pending_notify;
+            let mut notified = lock.lock().unwrap_or_else(|error| error.into_inner());
+            *notified = true;
+            cvar.notify_all();
+        }
+
         // 先禁用 CGEventTap，使其立即从系统事件处理链中移除，避免吞按键
-        let port = self.tap_port.swap(std::ptr::null_mut(), std::sync::atomic::Ordering::SeqCst);
+        let port = self.tap_port.swap(std::ptr::null_mut(), Ordering::SeqCst);
         if !port.is_null() {
             extern "C" {
                 fn CGEventTapEnable(tap: *mut std::ffi::c_void, enable: bool);
@@ -1186,11 +1341,11 @@ impl NativeFnHotkey {
     /// 通知辅助功能权限可能已变更（应用激活时调用）
     /// 如果有等待权限的监听器线程，立即唤醒它重试
     pub fn notify_accessibility_change(&self) {
-        if self.pending_listener.load(std::sync::atomic::Ordering::SeqCst) {
+        if self.pending_listener.load(Ordering::SeqCst) {
             let (lock, cvar) = &*self.pending_notify;
             let mut notified = lock.lock().unwrap_or_else(|e| e.into_inner());
             *notified = true;
-            cvar.notify_one();
+            cvar.notify_all();
             tracing::info!("🔔 已通知等待中的 CGEventTap 线程重新检查权限");
         }
     }
@@ -1200,5 +1355,18 @@ impl Drop for NativeFnHotkey {
     fn drop(&mut self) {
         let _ = self.stop_recording();
         self.stop_global_listener();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fn_return_duplicate_filter_only_matches_cross_keycodes() {
+        assert!(is_fn_return_duplicate(36, 76));
+        assert!(is_fn_return_duplicate(76, 36));
+        assert!(!is_fn_return_duplicate(36, 36));
+        assert!(!is_fn_return_duplicate(36, 49));
     }
 }

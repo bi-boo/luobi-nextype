@@ -167,7 +167,9 @@ fn handle_menu_event(app: &AppHandle, event_id: &str) {
         }
         "quit" => {
             let state = app.state::<SharedAppState>();
-            state.should_quit.store(true, std::sync::atomic::Ordering::SeqCst);
+            state
+                .should_quit
+                .store(true, std::sync::atomic::Ordering::SeqCst);
             app.exit(0);
         }
         _ => {}
@@ -224,11 +226,7 @@ fn bring_window_to_front(window: &tauri::WebviewWindow) {
 }
 
 /// 获取鼠标所在屏幕的窗口居中位置 (逻辑坐标)
-fn get_window_position_on_current_screen(
-    app: &AppHandle,
-    width: f64,
-    height: f64,
-) -> (f64, f64) {
+fn get_window_position_on_current_screen(app: &AppHandle, width: f64, height: f64) -> (f64, f64) {
     // 获取鼠标位置（物理坐标），然后找到鼠标所在的显示器
     let cursor_pos = get_cursor_position();
 
@@ -244,8 +242,10 @@ fn get_window_position_on_current_screen(
             let mw = msize.width as f64;
             let mh = msize.height as f64;
 
-            if cursor_pos.0 >= mx && cursor_pos.0 < mx + mw
-                && cursor_pos.1 >= my && cursor_pos.1 < my + mh
+            if cursor_pos.0 >= mx
+                && cursor_pos.0 < mx + mw
+                && cursor_pos.1 >= my
+                && cursor_pos.1 < my + mh
             {
                 // 鼠标在这个显示器上，计算居中位置（逻辑坐标）
                 let logical_w = mw / scale;
@@ -380,14 +380,18 @@ pub fn create_logs_window(app: &AppHandle) -> Result<(), Box<dyn std::error::Err
     let height = 700.0;
     let (x, y) = get_window_position_on_current_screen(app, width, height);
 
-    let _window = WebviewWindowBuilder::new(app, window_label, tauri::WebviewUrl::App("logs.html".into()))
-        .title("系统日志")
-        .inner_size(width, height)
-        .position(x, y)
-        .resizable(true)
-        .minimizable(true)
-        .maximizable(true)
-        .build()?;
+    let _window = WebviewWindowBuilder::new(
+        app,
+        window_label,
+        tauri::WebviewUrl::App("logs.html".into()),
+    )
+    .title("系统日志")
+    .inner_size(width, height)
+    .position(x, y)
+    .resizable(true)
+    .minimizable(true)
+    .maximizable(true)
+    .build()?;
 
     // Accessory 模式下新建窗口也需要强制前置
     if let Some(window) = app.get_webview_window(window_label) {
@@ -416,14 +420,18 @@ pub fn create_onboarding_window(app: &AppHandle) -> Result<(), Box<dyn std::erro
     let height = 680.0;
     let (x, y) = get_window_position_on_current_screen(app, width, height);
 
-    let _window = WebviewWindowBuilder::new(app, window_label, tauri::WebviewUrl::App("onboarding.html".into()))
-        .title("欢迎使用落笔 Nextype")
-        .inner_size(width, height)
-        .position(x, y)
-        .resizable(false)
-        .minimizable(false)
-        .maximizable(false)
-        .build()?;
+    let _window = WebviewWindowBuilder::new(
+        app,
+        window_label,
+        tauri::WebviewUrl::App("onboarding.html".into()),
+    )
+    .title("欢迎使用落笔 Nextype")
+    .inner_size(width, height)
+    .position(x, y)
+    .resizable(false)
+    .minimizable(false)
+    .maximizable(false)
+    .build()?;
 
     Ok(())
 }

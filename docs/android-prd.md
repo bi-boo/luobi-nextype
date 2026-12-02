@@ -1,5 +1,7 @@
 # 落笔 Nextype — Android 端产品需求文档
 
+> 版本说明：本 PRD 的业务交互仍可参考，配对与加密描述属于 1.x；2.0 以 [architecture.md](architecture.md) 为准。
+
 ## 产品定位与目标
 
 落笔 Nextype Android 端是一款手机端文本输入中转工具。核心场景是：用户在手机上通过语音或键盘输入文字，一键同步到电脑端光标所在位置，让手机替代电脑键盘。特别适合 Vibe Coding、与 AI 对话等需要快速大量输入的场景。

@@ -36,20 +36,24 @@
 
 ## 核心特性
 
-- **端到端加密** — AES-256-CBC 加密传输，中继服务器无法解密你的内容
-- **无需注册** — 输入配对码即用，不收集任何个人信息
+- **端到端加密** — P-256 密钥协商 + AES-256-GCM，业务内容不在中继服务器解密或落盘
+- **无需账号** — 通过 6 位短效配对码连接，服务端只保留路由和配对所需的设备元数据
 - **多平台** — macOS / Windows / Android / iOS
 - **低延迟** — 文字在设备间近实时同步
 - **开源透明** — 全部源代码公开，可自建中继服务器
+
+### 安全边界
+
+共享密钥只在已配对的两台设备上生成和保存，中继只转发公钥与加密信封。首次配对需要信任中继服务正确传递双方公钥；如果你需要自己掌控这一信任边界，可以自建中继服务。详细设计见 [2.0 架构文档](./docs/architecture.md)。
 
 ## 下载
 
 | 平台 | 状态 | 下载 |
 |------|------|------|
-| macOS | 稳定 | [GitHub Releases](https://github.com/bi-boo/luobi-nextype/releases) |
-| Android | 稳定 | [GitHub Releases](https://github.com/bi-boo/luobi-nextype/releases) |
-| Windows | 可用，未充分测试 | [GitHub Releases](https://github.com/bi-boo/luobi-nextype/releases) |
-| iOS | 源码可用 | 可自行克隆项目用 Xcode 构建安装，App Store 版本筹备中 |
+| macOS | 2.0 | [GitHub Releases](https://github.com/bi-boo/luobi-nextype/releases) |
+| Windows | 2.0 | [GitHub Releases](https://github.com/bi-boo/luobi-nextype/releases) |
+| Android | 2.0 | [GitHub Releases](https://github.com/bi-boo/luobi-nextype/releases) |
+| iOS | 2.0 | App Store 链接待配置 |
 
 ## 快速开始
 
@@ -58,6 +62,8 @@
 **2. 配对** — 电脑端点击「连接手机」显示配对码，手机端输入配对码完成连接
 
 **3. 使用** — 在手机上打字或语音输入，点击发送，文字实时出现在电脑光标处
+
+> 从 1.x 升级到 2.0 后需要重新配对。2.0 不再接受旧版密钥和明文中继消息。
 
 ## 项目结构
 
@@ -80,6 +86,7 @@
 - [Android 端构建](./NextypeAndroid/README.md)
 - [iOS 端构建](./NextypeApp/README.md)
 - [中继服务器部署](./relay-server/README.md)
+- [2.0 四端发布手册](./docs/2.0-release-runbook.md)
 
 ## 自建中继服务器
 
@@ -101,8 +108,8 @@ Copyright (c) 2024-2026 Zheng Bao
 
 **Nextype** is a cross-platform encrypted text transfer tool. Type on your phone, and the text appears on your computer in real time.
 
-- End-to-end AES-256-CBC encryption
-- No registration required — pair with a code
+- End-to-end P-256 key agreement and AES-256-GCM authenticated encryption
+- No user account required; the relay retains only device metadata needed for routing and pairing
 - Supports macOS, Windows, Android, and iOS
 - Open source under AGPL-3.0 — self-host your own relay server
 

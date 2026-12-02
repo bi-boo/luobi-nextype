@@ -32,8 +32,11 @@ pub fn generate_pairing_code(
 ) -> Result<PairingCodeResponse, String> {
     let code = device_manager.generate_pairing_code(force_random.unwrap_or(false));
 
-    // 自动向中继服务器注册配对码 (这是关键补丁)
-    let _ = relay_client.read().register_pairing_code(code.clone());
+    // 只有配对码成功进入中继发送队列，才能向用户展示。
+    if let Err(error) = relay_client.read().register_pairing_code(code.clone()) {
+        device_manager.clear_pairing_code();
+        return Err(format!("配对码注册失败：{error}"));
+    }
 
     // 获取设备信息用于生成二维码
     let config = state.get_config();

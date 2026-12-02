@@ -6,13 +6,15 @@ Kotlin 原生 Android 客户端。
 
 - 语言: Kotlin
 - 构建: Gradle
-- 最低版本: Android 8.0 (API 26)
+- 最低版本: Android 7.0 (API 24)
+- 目标版本: Android API 35
+- 加密: P-256 ECDH + HKDF-SHA256 + AES-256-GCM
 
 ## 前置条件
 
 - [Android Studio](https://developer.android.com/studio) (最新稳定版)
 - JDK 17+
-- Android SDK (API 34+)
+- Android SDK (API 35)
 
 ## 开发
 

@@ -25,17 +25,34 @@ npm run tauri dev
 ## 构建
 
 ```bash
-# 无签名构建（开发测试用）
-npm run tauri build
+# ad-hoc 签名，仅供本机测试
+NEXTYPE_BUILD_MODE=development bash build.sh
 
-# 带签名构建（需要 Apple Developer 证书）
-# 设置环境变量后运行 build.sh
+# 正式构建：必须从干净的 Git HEAD 执行
 export APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAM_ID)"
 export APPLE_TEAM_ID="YOUR_TEAM_ID"
-bash build.sh
+export APPLE_ID="your-apple-id@example.com"
+export APP_SPECIFIC_PASSWORD="your-app-specific-password"
+NEXTYPE_BUILD_MODE=release bash build.sh
 ```
 
+正式模式会将当前 40 位 Git commit 写入 App 已签名的 `Info.plist`，然后完成 Developer ID 签名、公证、票据装订和产物验证。证书或公证凭据缺失时会终止，不会降级为 ad-hoc 签名。
+
 构建产物位于 `src-tauri/target/release/bundle/`。
+
+### 独立验证正式 DMG
+
+```bash
+SOURCE_COMMIT="$(git rev-parse HEAD)"
+node ../scripts/verify-apple-release.js mac \
+  --dmg "src-tauri/target/release/bundle/dmg/落笔 Nextype_2.0.0_aarch64.dmg" \
+  --bundle-id com.nextype.app \
+  --version 2.0.0 \
+  --team-id "$APPLE_TEAM_ID" \
+  --source-commit "$SOURCE_COMMIT"
+```
+
+验证内容包括 Bundle ID、版本、Team ID、`sourceCommit`、Developer ID Application 签名、`codesign`、`spctl` 和 DMG 的 `xcrun stapler validate`。
 
 ## 项目结构
 

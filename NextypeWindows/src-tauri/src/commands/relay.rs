@@ -17,7 +17,7 @@ pub fn relay_connect(
     relay_client: State<'_, SharedRelayClient>,
 ) -> Result<(), String> {
     let server_url = state.get_config().relay_server_url;
-    relay_client.read().connect(server_url)
+    relay_client.read().connect_explicitly(server_url)
 }
 
 /// 断开中继服务器连接
@@ -61,14 +61,11 @@ pub fn relay_unpair_device(
 /// 发送消息到指定设备
 #[tauri::command]
 pub fn relay_send_to_device(
-    state: State<'_, SharedAppState>,
     relay_client: State<'_, SharedRelayClient>,
     target_device_id: String,
     data: serde_json::Value,
 ) -> Result<(), String> {
-    let device_id = state.get_config().device_id;
     let msg = WsMessage::Relay {
-        from: device_id,
         to: target_device_id,
         data,
     };

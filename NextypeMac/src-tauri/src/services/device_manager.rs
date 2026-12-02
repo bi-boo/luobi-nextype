@@ -42,100 +42,14 @@ impl DeviceManager {
         }
     }
 
-    /// 生成易记忆的配对码模式
-    fn generate_memorable_patterns() -> Vec<String> {
-        let mut patterns = Vec::new();
-
-        // 模式1: AABB (如 1122, 3344, 7788)
-        for a in 1..=9 {
-            for b in 0..=9 {
-                if a != b {
-                    patterns.push(format!("{}{}{}{}", a, a, b, b));
-                }
-            }
-        }
-
-        // 模式2: ABAB (如 1212, 3434, 1919)
-        for a in 1..=9 {
-            for b in 0..=9 {
-                if a != b {
-                    patterns.push(format!("{}{}{}{}", a, b, a, b));
-                }
-            }
-        }
-
-        // 模式3: ABCD 连续递增 (如 1234, 2345, 4567)
-        for start in 1..=6 {
-            patterns.push(format!(
-                "{}{}{}{}",
-                start,
-                start + 1,
-                start + 2,
-                start + 3
-            ));
-        }
-
-        // 模式4: DCBA 连续递减 (如 4321, 9876, 5432)
-        for start in (4..=9).rev() {
-            patterns.push(format!(
-                "{}{}{}{}",
-                start,
-                start - 1,
-                start - 2,
-                start - 3
-            ));
-        }
-
-        // 模式5: ABBA 回文 (如 1221, 3443, 9889)
-        for a in 1..=9 {
-            for b in 0..=9 {
-                if a != b {
-                    patterns.push(format!("{}{}{}{}", a, b, b, a));
-                }
-            }
-        }
-
-        // 模式6: AAAB / ABBB (如 1112, 3888)
-        for a in 1..=9 {
-            for b in 0..=9 {
-                if a != b {
-                    patterns.push(format!("{}{}{}{}", a, a, a, b)); // AAAB
-                    if b != 0 {
-                        patterns.push(format!("{}{}{}{}", a, b, b, b)); // ABBB
-                    }
-                }
-            }
-        }
-
-        // 模式7: AABA / ABAA (如 1121, 1211)
-        for a in 1..=9 {
-            for b in 0..=9 {
-                if a != b {
-                    patterns.push(format!("{}{}{}{}", a, a, b, a)); // AABA
-                    patterns.push(format!("{}{}{}{}", a, b, a, a)); // ABAA
-                }
-            }
-        }
-
-        patterns
-    }
-
     /// 生成配对码
     ///
     /// # Arguments
     /// * `force_random` - 是否强制使用随机模式（用于重试时）
-    pub fn generate_pairing_code(&self, force_random: bool) -> String {
-        let code = if force_random {
-            // 强制随机模式
-            let mut rng = rand::thread_rng();
-            format!("{:04}", rng.gen_range(1000..10000))
-        } else {
-            // 优先使用易记忆模式
-            let patterns = Self::generate_memorable_patterns();
-            let mut rng = rand::thread_rng();
-            let random_index = rng.gen_range(0..patterns.len());
-            patterns[random_index].clone()
-        };
+    pub fn generate_pairing_code(&self, _force_random: bool) -> String {
+        // 6 位随机码提供约 19.8 bit 熵，并由中继端叠加设备/IP 尝试限制。
+        let mut rng = rand::thread_rng();
+        let code = format!("{:06}", rng.gen_range(100_000..1_000_000));
 
         // 存储配对码（60秒有效）
         *self.current_pairing_code.write() = Some(PairingCodeInfo {
@@ -144,8 +58,7 @@ impl DeviceManager {
             expires_in: Duration::from_secs(60),
         });
 
-        let mode_desc = if force_random { "随机" } else { "易记忆" };
-        tracing::info!("🔑 生成配对码: {} ({}模式, 60秒内有效)", code, mode_desc);
+        tracing::info!("🔑 已生成 6 位随机配对码 (60秒内有效)");
 
         code
     }
@@ -233,4 +146,19 @@ pub fn generate_qr_code_data_url(content: &str) -> Result<String, String> {
     // 转换为 base64 data URL
     let base64_data = base64::engine::general_purpose::STANDARD.encode(&png_data);
     Ok(format!("data:image/png;base64,{}", base64_data))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generates_six_digit_numeric_pairing_code() {
+        let manager = DeviceManager::new();
+        for _ in 0..32 {
+            let code = manager.generate_pairing_code(false);
+            assert_eq!(code.len(), 6);
+            assert!(code.chars().all(|c| c.is_ascii_digit()));
+        }
+    }
 }

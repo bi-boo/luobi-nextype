@@ -27,29 +27,28 @@ class NextypeApplication : Application() {
     }
 
     /**
-     * 处理解除配对通知（从 MainActivity 调用）
-     * 清除本地配对信息并跳转到空白页面
+     * 处理指定设备的解除配对通知。
+     * 仅在删除后没有任何配对设备时跳转空状态页。
      */
-    fun handleUnpairNotification() {
-        Log.d(TAG, "💔 开始处理解除配对...")
+    fun handleUnpairNotification(deviceId: String) {
+        Log.d(TAG, "💔 开始处理解除配对: $deviceId")
 
         // 在主线程执行
         android.os.Handler(android.os.Looper.getMainLooper()).post {
-            // 1. 清除配对信息
-            getSharedPreferences("NextypeDevices", MODE_PRIVATE).edit().clear().apply()
-
-            // 2. 清除 PairedDeviceManager 中的数据
             val deviceManager = PairedDeviceManager(this)
-            deviceManager.getPairedDevices().forEach { device ->
-                deviceManager.removeDevice(device.deviceId)
+            deviceManager.removeDevice(deviceId)
+
+            if (deviceManager.hasPairedDevices()) {
+                Log.d(TAG, "💔 已删除指定设备，保留其他配对")
+                return@post
             }
 
-            // 3. 跳转到空白页面（使用 FLAG_ACTIVITY_NEW_TASK 因为从 Application 启动）
+            // 跳转到空白页面（使用 FLAG_ACTIVITY_NEW_TASK 因为从 Application 启动）
             val intent = Intent(this, EmptyStateActivity::class.java)
             intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             startActivity(intent)
 
-            Log.d(TAG, "💔 解除配对处理完成，已跳转到空白页面")
+            Log.d(TAG, "💔 已无配对设备，跳转到空状态页")
         }
     }
 }

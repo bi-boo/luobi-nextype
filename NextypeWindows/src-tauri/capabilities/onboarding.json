@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "onboarding",
+  "description": "引导窗口所需的最小前端权限",
+  "windows": ["onboarding"],
+  "permissions": ["core:window:allow-close"]
+}

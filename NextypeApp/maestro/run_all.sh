@@ -30,3 +30,7 @@ done
 echo "=============================="
 echo "  结果：通过 $passed | 失败 $failed"
 echo "=============================="
+
+if [ "$failed" -gt 0 ]; then
+    exit 1
+fi

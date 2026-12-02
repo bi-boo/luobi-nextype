@@ -1,14 +1,14 @@
+use chrono::Local;
+use once_cell::sync::Lazy;
+use parking_lot::RwLock;
+use serde::Serialize;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
-use parking_lot::RwLock;
-use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tracing::Level;
 use tracing_subscriber::Layer;
-use once_cell::sync::Lazy;
-use chrono::Local;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LogEntry {
@@ -25,7 +25,8 @@ pub struct TauriLogger {
 }
 
 // 全局静态实例，用于获取缓存数据
-static LOG_CACHE: Lazy<Arc<RwLock<Vec<LogEntry>>>> = Lazy::new(|| Arc::new(RwLock::new(Vec::with_capacity(1000))));
+static LOG_CACHE: Lazy<Arc<RwLock<Vec<LogEntry>>>> =
+    Lazy::new(|| Arc::new(RwLock::new(Vec::with_capacity(1000))));
 static APP_HANDLE: Lazy<Arc<RwLock<Option<AppHandle>>>> = Lazy::new(|| Arc::new(RwLock::new(None)));
 
 impl TauriLogger {
@@ -70,7 +71,8 @@ impl TauriLogger {
         // 同时尝试清空文件
         if let Ok(_handle) = APP_HANDLE.read().as_ref().ok_or("No AppHandle") {
             let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-            let log_file = PathBuf::from(home).join("Library/Logs/nextype-windows/clipboard-sync.log");
+            let log_file =
+                PathBuf::from(home).join("Library/Logs/nextype-windows/clipboard-sync.log");
             if log_file.exists() {
                 let _ = fs::write(log_file, "");
             }
@@ -110,7 +112,7 @@ where
     ) {
         let metadata = event.metadata();
         let level = metadata.level().to_string();
-        
+
         // 我们只处理 INFO 级别及以上的日志
         if *metadata.level() > Level::INFO {
             return;

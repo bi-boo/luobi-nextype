@@ -14,6 +14,19 @@ import com.google.android.material.button.MaterialButton
 class EmptyStateActivity : AppCompatActivity() {
 
     private var isRecoveryChecked = false
+    private var recoveryRelayClient: RelayClient? = null
+    private var storageCorruptionDialogShown = false
+    private val recoveryTimeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val recoveryTimeoutRunnable = Runnable {
+        val client = recoveryRelayClient ?: return@Runnable
+        Log.w("EmptyState", "恢复配对查询超时，关闭临时连接")
+        client.disconnect()
+        recoveryRelayClient = null
+        if (PairedDeviceManager(this).pendingPairing() != null) {
+            isRecoveryChecked = false
+            recoveryTimeoutHandler.postDelayed({ tryRecoverPairingFromServer() }, 2_000L)
+        }
+    }
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,22 +62,62 @@ class EmptyStateActivity : AppCompatActivity() {
             startActivity(intent)
             finish()
         }
+
+        if (blockForCorruptedStorage()) return
         
         tryRecoverPairingFromServer()
     }
     
     override fun onResume() {
         super.onResume()
+        if (blockForCorruptedStorage()) return
         // 检查是否已有配对设备,如果有则跳转到主界面
         if (hasPairedDevice()) {
             val intent = Intent(this, MainActivity::class.java)
             startActivity(intent)
             finish()
+        } else if (recoveryRelayClient == null) {
+            // 从配对页返回时，核对可能丢失 final 的持久化 provisional。
+            isRecoveryChecked = false
+            tryRecoverPairingFromServer()
         }
     }
     
     private fun hasPairedDevice(): Boolean {
         return PairedDeviceManager(this).hasPairedDevices()
+    }
+
+    private fun blockForCorruptedStorage(): Boolean {
+        if (!PairedDeviceManager(this).hasCorruptedStorage()) {
+            findViewById<MaterialButton>(R.id.addDeviceButton).apply {
+                isEnabled = true
+                text = "配对电脑"
+            }
+            findViewById<android.widget.TextView>(R.id.skipButton).isEnabled = true
+            return false
+        }
+
+        recoveryTimeoutHandler.removeCallbacks(recoveryTimeoutRunnable)
+        recoveryRelayClient?.disconnect()
+        recoveryRelayClient = null
+        findViewById<MaterialButton>(R.id.addDeviceButton).apply {
+            isEnabled = false
+            text = "本地配对数据需要修复"
+        }
+        findViewById<android.widget.TextView>(R.id.skipButton).isEnabled = false
+
+        if (!storageCorruptionDialogShown && !isFinishing) {
+            storageCorruptionDialogShown = true
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("本地配对数据损坏")
+                .setMessage(
+                    "为避免覆盖现有安全密钥，已停止配对和连接。" +
+                        "请重新安装应用后再配对电脑。"
+                )
+                .setPositiveButton("知道了", null)
+                .show()
+        }
+        return true
     }
     
     /**
@@ -72,6 +125,7 @@ class EmptyStateActivity : AppCompatActivity() {
      * 用于设备ID稳定后，卸载重装App时自动恢复配对关系
      */
     private fun tryRecoverPairingFromServer() {
+        if (blockForCorruptedStorage()) return
         if (isRecoveryChecked) return
         isRecoveryChecked = true
         
@@ -84,49 +138,66 @@ class EmptyStateActivity : AppCompatActivity() {
         Log.d("EmptyState", "🔄 尝试从服务器恢复配对信息...")
         
         val relayClient = RelayClient()
-        relayClient.connect(this) {
-            // 连接成功后，查询信任列表
-            relayClient.syncTrustList { trustedDevices ->
-                runOnUiThread {
-                    if (trustedDevices.isNotEmpty()) {
-                        Log.d("EmptyState", "✅ 发现服务器配对记录: ${trustedDevices.size} 个设备")
+        recoveryRelayClient = relayClient
+        recoveryTimeoutHandler.postDelayed(recoveryTimeoutRunnable, 15_000)
+        relayClient.connect(this, autoSyncTrustList = false) {
+            requestRecoverySnapshot(relayClient, attempt = 0)
+        }
+    }
 
-                        // 恢复配对设备到本地
-                        val deviceManager = PairedDeviceManager(this)
-                        trustedDevices.forEach { trustDevice ->
-                            val device = PairedDevice(
-                                deviceId = trustDevice.id,
-                                deviceName = trustDevice.name.ifEmpty { "PC 设备" },
-                                host = "relay",
-                                port = 8080,
-                                pairedAt = System.currentTimeMillis(),
-                                customName = trustDevice.customName
-                            )
-                            deviceManager.addDevice(device)
-                            Log.d("EmptyState", "♻️ 恢复设备: ${trustDevice.id} (${trustDevice.name})")
-                        }
-
-                        // 设置上次连接设备
-                        deviceManager.lastConnectedDeviceId = trustedDevices.first().id
-
-                        // 跳转到主界面
-                        Toast.makeText(
-                            this,
-                            "已恢复 ${trustedDevices.size} 个配对设备",
-                            Toast.LENGTH_SHORT
-                        ).show()
-
-                        val intent = Intent(this, MainActivity::class.java)
-                        startActivity(intent)
-                        finish()
-                    } else {
-                        Log.d("EmptyState", "服务器无配对记录")
-                    }
-
-                    relayClient.disconnect()
+    private fun requestRecoverySnapshot(relayClient: RelayClient, attempt: Int) {
+        relayClient.syncTrustList { snapshot ->
+            runOnUiThread {
+                if (recoveryRelayClient !== relayClient) return@runOnUiThread
+                recoveryTimeoutHandler.removeCallbacks(recoveryTimeoutRunnable)
+                val manager = PairedDeviceManager(this)
+                if (manager.hasCorruptedStorage()) {
+                    blockForCorruptedStorage()
+                    return@runOnUiThread
                 }
+                val reconciliation = manager.reconcilePendingPairing(
+                    snapshot.devices.map { it.id }.toSet(),
+                    snapshot.pendingPairings
+                )
+                if (!reconciliation.saved) {
+                    Toast.makeText(this, "未完成配对核对失败，请重启应用", Toast.LENGTH_LONG).show()
+                } else if (reconciliation.action == PairingReconciliationAction.WAIT) {
+                    if (attempt == 0) {
+                        Toast.makeText(this, "配对正在安全确认，请稍候…", Toast.LENGTH_LONG).show()
+                    }
+                    val delay = DevicePairingTransactions.reconciliationBackoffMs(attempt)
+                    recoveryTimeoutHandler.postDelayed({
+                        if (recoveryRelayClient === relayClient) {
+                            recoveryTimeoutHandler.postDelayed(recoveryTimeoutRunnable, 15_000L)
+                            requestRecoverySnapshot(relayClient, attempt + 1)
+                        }
+                    }, delay)
+                    return@runOnUiThread
+                } else if (manager.hasPairedDevices()) {
+                    relayClient.disconnect()
+                    recoveryRelayClient = null
+                    startActivity(Intent(this, MainActivity::class.java))
+                    finish()
+                    return@runOnUiThread
+                }
+                if (snapshot.devices.isNotEmpty()) {
+                    Toast.makeText(
+                        this,
+                        "检测到旧配对记录，请输入电脑上的新配对码恢复安全连接",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                relayClient.disconnect()
+                recoveryRelayClient = null
             }
         }
+    }
+
+    override fun onDestroy() {
+        recoveryTimeoutHandler.removeCallbacks(recoveryTimeoutRunnable)
+        recoveryRelayClient?.disconnect()
+        recoveryRelayClient = null
+        super.onDestroy()
     }
 
 }

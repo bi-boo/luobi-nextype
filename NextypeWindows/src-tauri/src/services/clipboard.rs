@@ -2,14 +2,18 @@
 // 剪贴板和键盘自动化服务 (Windows)
 // ============================================================
 
-use std::thread;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 use tauri_plugin_clipboard_manager::ClipboardExt;
+
+/// 串行处理“写入剪贴板 → 模拟按键 → 可选清空”的完整动作链，
+/// 避免并发消息覆盖内容或由旧动作清空新内容。
+static CLIPBOARD_ACTION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[cfg(target_os = "windows")]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_RETURN, VK_V,
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_RETURN,
+    VK_V,
 };
 
 /// 检查是否有 Accessibility 权限 (Windows 不需要特殊权限)
@@ -77,6 +81,7 @@ fn send_key_combination(vk_codes: &[u16]) -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "windows"))]
+#[allow(dead_code)]
 fn send_key_combination(_vk_codes: &[u16]) -> Result<(), String> {
     Err("Not implemented for this platform".to_string())
 }
@@ -134,9 +139,17 @@ pub fn write_clipboard(app: &AppHandle, text: &str) -> Result<(), String> {
 
 /// 读取剪贴板
 pub fn read_clipboard(app: &AppHandle) -> Result<String, String> {
-    app.clipboard()
-        .read_text()
-        .map_err(|e| e.to_string())
+    app.clipboard().read_text().map_err(|e| e.to_string())
+}
+
+fn validate_action_result(action: &str, executed: bool) -> Result<(), String> {
+    match action {
+        "copy" if executed => Ok(()),
+        "paste" | "paste-enter" | "paste_enter" if executed => Ok(()),
+        "paste" | "paste-enter" | "paste_enter" => Err("电脑端未能完成粘贴操作".to_string()),
+        "copy" => Err("电脑端未能写入剪贴板".to_string()),
+        _ => Err(format!("不支持的剪贴板操作: {action}")),
+    }
 }
 
 /// 处理剪贴板内容（核心业务逻辑）
@@ -148,28 +161,34 @@ pub async fn handle_clipboard_content(
     btn2_suffix: &str,
     clear_after_paste: bool,
 ) -> Result<(), String> {
+    let _action_guard = CLIPBOARD_ACTION_LOCK.lock().await;
+
+    if !matches!(action, "copy" | "paste" | "paste-enter" | "paste_enter") {
+        return Err(format!("不支持的剪贴板操作: {action}"));
+    }
+
     // 根据 action 追加后缀
     let final_content = match action {
         "paste" => format!("{}{}", content, btn1_suffix),
-        "paste-enter" => format!("{}{}", content, btn2_suffix),
-        _ => content.clone(),
+        "paste-enter" | "paste_enter" => format!("{}{}", content, btn2_suffix),
+        "copy" => content.clone(),
+        _ => unreachable!("action was validated above"),
     };
 
     // 写入剪贴板
     write_clipboard(app, &final_content)?;
 
     // 执行对应操作
-    match action {
-        "paste" => {
-            paste().await?;
-        }
-        "paste-enter" => {
-            paste_and_enter().await?;
-        }
-        _ => {
+    let execute_success = match action {
+        "paste" => paste().await?,
+        "paste-enter" | "paste_enter" => paste_and_enter().await?,
+        "copy" => {
             tracing::info!("[本地处理] 📋 仅复制到剪贴板，不执行粘贴");
+            true
         }
-    }
+        _ => unreachable!("action was validated above"),
+    };
+    validate_action_result(action, execute_success)?;
 
     // 可选：粘贴后自动清空剪贴板
     if clear_after_paste && action != "copy" {
@@ -179,4 +198,19 @@ pub async fn handle_clipboard_content(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_action_result;
+
+    #[test]
+    fn final_ack_is_allowed_only_after_real_action_success() {
+        assert!(validate_action_result("copy", true).is_ok());
+        assert!(validate_action_result("paste", true).is_ok());
+        assert!(validate_action_result("paste-enter", true).is_ok());
+        assert!(validate_action_result("paste", false).is_err());
+        assert!(validate_action_result("paste-enter", false).is_err());
+        assert!(validate_action_result("unknown", true).is_err());
+    }
 }

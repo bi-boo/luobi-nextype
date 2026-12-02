@@ -22,7 +22,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 pub fn run() {
     // 初始化日志 (控制台 + 文件 + 内存缓存 + 前端推送)
     let tauri_logger = utils::logger::TauriLogger::new("nextype-tauri");
-    
+
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::from_default_env()
@@ -156,6 +156,11 @@ pub fn run() {
                 }
             }
 
+            // v2 身份必须在任何中继连接和 E2E AAD 使用前持久化。
+            services::relay_client::prepare_v2_identity(app.handle()).map_err(|error| {
+                std::io::Error::other(format!("初始化 v2 设备身份失败: {error}"))
+            })?;
+
             // 清理高风险的旧 Fn 快捷键配置，避免启动后继续注册到全局事件监听
             #[cfg(target_os = "macos")]
             {
@@ -253,7 +258,9 @@ pub fn run() {
             // 启动中继客户端
             {
                 let mut client = relay_client.write();
-                client.start(app.handle().clone());
+                client.start(app.handle().clone()).map_err(|error| {
+                    std::io::Error::other(format!("恢复待定配对事务失败: {error}"))
+                })?;
             }
 
             // 注：剪贴板同步消息已由 relay_client.rs 直接处理，

@@ -12,7 +12,10 @@ const STATS_STORE_KEY: &str = "stats";
 
 /// 获取统计数据
 #[tauri::command]
-pub async fn get_stats(app: tauri::AppHandle, state: State<'_, SharedAppState>) -> Result<Statistics, String> {
+pub async fn get_stats(
+    app: tauri::AppHandle,
+    state: State<'_, SharedAppState>,
+) -> Result<Statistics, String> {
     let config = state.get_config();
 
     // 如果统计功能被禁用，返回空数据
@@ -26,8 +29,7 @@ pub async fn get_stats(app: tauri::AppHandle, state: State<'_, SharedAppState>) 
         .map_err(|e| format!("无法打开统计数据存储: {}", e))?;
 
     if let Some(stats_value) = store.get(STATS_STORE_KEY) {
-        let mut stats: Statistics =
-            serde_json::from_value(stats_value.clone()).unwrap_or_default();
+        let mut stats: Statistics = serde_json::from_value(stats_value.clone()).unwrap_or_default();
 
         // 检查并重置今日统计
         stats.check_and_reset_daily();
@@ -175,8 +177,10 @@ pub async fn set_stats_enabled(
         .store("config.json")
         .map_err(|e| format!("无法打开配置存储: {}", e))?;
 
-    config_store
-        .set("config", serde_json::to_value(&config).map_err(|e| e.to_string())?);
+    config_store.set(
+        "config",
+        serde_json::to_value(&config).map_err(|e| e.to_string())?,
+    );
     config_store.save().map_err(|e| e.to_string())?;
 
     tracing::info!("📊 统计功能已{}", if enabled { "启用" } else { "禁用" });
@@ -213,8 +217,8 @@ pub async fn get_daily_history(
         let now = Local::now();
         format!("{:04}-{:02}-{:02}", now.year(), now.month(), now.day())
     };
-    let today_date = chrono::NaiveDate::parse_from_str(&today, "%Y-%m-%d")
-        .map_err(|e| e.to_string())?;
+    let today_date =
+        chrono::NaiveDate::parse_from_str(&today, "%Y-%m-%d").map_err(|e| e.to_string())?;
     let cutoff = today_date - Duration::days(days as i64);
 
     let result = stats

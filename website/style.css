@@ -126,6 +126,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  min-width: 0;
 }
 
 .hero-label {
@@ -163,6 +164,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: 0;
 }
 
 .hero-visual svg {
@@ -272,7 +274,7 @@ body {
 }
 .dl-btn:not(.dl-primary) .dl-sub { color: var(--text-3); opacity: 1; }
 
-/* ── 置灰 Windows ── */
+/* ── 置灰的待配置入口 ── */
 .dl-disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -561,9 +563,38 @@ body {
 }
 
 @media (max-width: 680px) {
+  .container { padding-inline: 20px; }
+
+  .nav-inner { height: 60px; }
+  .btn-pill { min-height: 44px; }
+
+  .hero { padding: 92px 0 56px; }
+  .hero-inner { gap: 28px; }
+  .hero-copy,
+  .hero-visual { width: 100%; }
+
   .hero-title { letter-spacing: -0.025em; }
 
-  .dl-btn { min-width: 90px; padding: 10px 14px; }
+  .hero-desc {
+    width: 100%;
+    margin-bottom: 28px;
+  }
+
+  .dl-group {
+    display: grid;
+    grid-template-columns: 1fr;
+    width: 100%;
+  }
+
+  .dl-segment,
+  .dl-row { width: 100%; }
+
+  .dl-btn {
+    flex: 1;
+    min-width: 0;
+    min-height: 84px;
+    padding: 10px 14px;
+  }
 
   .trust-signals { gap: 14px; }
 
@@ -572,7 +603,7 @@ body {
 
 @media (max-width: 420px) {
   .dl-row { gap: 8px; }
-  .dl-btn { min-width: 80px; padding: 10px 12px; }
+  .dl-btn { padding: 10px 8px; }
 }
 
 /* ══════════════════════════════

@@ -12,9 +12,7 @@ const STORE_PATH: &str = "config.json";
 
 /// 获取所有配置（内存优先：启动时已从 store 加载，直接读内存避免 stale 覆盖）
 #[tauri::command]
-pub async fn get_config(
-    state: State<'_, SharedAppState>,
-) -> Result<AppConfig, String> {
+pub async fn get_config(state: State<'_, SharedAppState>) -> Result<AppConfig, String> {
     Ok(state.get_config())
 }
 
@@ -30,8 +28,10 @@ pub async fn save_config(
 
     // 保存到 store
     let store = app.store(STORE_PATH).map_err(|e| e.to_string())?;
-    store
-        .set("config", serde_json::to_value(&config).map_err(|e| e.to_string())?);
+    store.set(
+        "config",
+        serde_json::to_value(&config).map_err(|e| e.to_string())?,
+    );
     store.save().map_err(|e| e.to_string())?;
 
     // 广播配置更新
@@ -121,6 +121,7 @@ pub async fn remove_trusted_device(
     let mut config = state.get_config();
     let removed = config.remove_trusted_device(&device_id);
     if removed {
+        crate::services::credential_store::delete_peer_key(&device_id)?;
         save_config(app, state, config).await?;
     }
     Ok(removed)
@@ -159,7 +160,9 @@ pub async fn migrate_from_electron(
 ) -> Result<bool, String> {
     // 尝试找到 Electron 配置文件
     let config_dir = dirs::config_dir().ok_or("无法获取配置目录")?;
-    let electron_config_path = config_dir.join("nextype").join("clipboard-sync-config.json");
+    let electron_config_path = config_dir
+        .join("nextype")
+        .join("clipboard-sync-config.json");
 
     if !electron_config_path.exists() {
         return Ok(false);
@@ -194,10 +197,16 @@ pub async fn migrate_from_electron(
     if let Some(v) = electron_config.get("btn2Suffix").and_then(|v| v.as_str()) {
         config.btn2_suffix = v.to_string();
     }
-    if let Some(v) = electron_config.get("showDockIcon").and_then(|v| v.as_bool()) {
+    if let Some(v) = electron_config
+        .get("showDockIcon")
+        .and_then(|v| v.as_bool())
+    {
         config.show_dock_icon = v;
     }
-    if let Some(v) = electron_config.get("showMenuBarIcon").and_then(|v| v.as_bool()) {
+    if let Some(v) = electron_config
+        .get("showMenuBarIcon")
+        .and_then(|v| v.as_bool())
+    {
         config.show_menu_bar_icon = v;
     }
     if let Some(v) = electron_config.get("autoLaunch").and_then(|v| v.as_bool()) {
@@ -209,7 +218,10 @@ pub async fn migrate_from_electron(
     {
         config.enable_remote_connection = v;
     }
-    if let Some(v) = electron_config.get("relayServerUrl").and_then(|v| v.as_str()) {
+    if let Some(v) = electron_config
+        .get("relayServerUrl")
+        .and_then(|v| v.as_str())
+    {
         config.relay_server_url = v.to_string();
     }
 
@@ -220,7 +232,10 @@ pub async fn migrate_from_electron(
     }
 
     // 迁移信任设备
-    if let Some(devices) = electron_config.get("trustedDevices").and_then(|v| v.as_array()) {
+    if let Some(devices) = electron_config
+        .get("trustedDevices")
+        .and_then(|v| v.as_array())
+    {
         for device_val in devices {
             if let Ok(device) = serde_json::from_value::<TrustedDevice>(device_val.clone()) {
                 config.add_trusted_device(device);

@@ -1,5 +1,7 @@
 # 加密密钥安全改进方案
 
+> 归档说明：这是 1.x 的过渡方案，已由 2.0 的 P-256 ECDH、HKDF-SHA256 和 AES-256-GCM 实现取代。当前设计见 [architecture.md](architecture.md)。
+
 ## 当前现状
 
 - 手机端发送消息时，使用手机的 `deviceId` 作为 AES-256-CBC 加密密钥

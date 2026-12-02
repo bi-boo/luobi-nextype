@@ -6,16 +6,20 @@
  * 使用方法：node manage.js
  */
 
-const { execSync, exec } = require('child_process');
 const readline = require('readline');
+const { createRemoteClient } = require('./remote-admin');
 
 // 服务器配置
 const CONFIG = {
-    host: process.env.NEXTYPE_SERVER_IP || 'your-server-ip',
+    sshTarget: process.env.NEXTYPE_SSH_TARGET,
+    host: process.env.NEXTYPE_SERVER_IP,
     user: process.env.NEXTYPE_SERVER_USER || 'ubuntu',
-    keyPath: process.env.NEXTYPE_SSH_KEY || '~/.ssh/nextype.pem',
-    remotePath: '/home/ubuntu/relay-server/trust_relationships.json'
+    keyPath: process.env.NEXTYPE_SSH_KEY,
+    remotePath: '/home/ubuntu/relay-server/trust_relationships_v2.json',
+    pm2Name: 'nextype-relay'
 };
+
+const remoteClient = createRemoteClient(CONFIG);
 
 // 颜色输出
 const colors = {
@@ -32,28 +36,21 @@ function log(msg, color = 'reset') {
     console.log(`${colors[color]}${msg}${colors.reset}`);
 }
 
-// 执行远程命令
-function remoteExec(command) {
-    const sshCmd = `ssh -i ${CONFIG.keyPath} -o StrictHostKeyChecking=no ${CONFIG.user}@${CONFIG.host} "${command}"`;
-    try {
-        return execSync(sshCmd, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
-    } catch (error) {
-        throw new Error(`SSH 命令失败: ${error.message}`);
-    }
+// 执行固定的远程管理命令（不经过本地 shell）
+function remoteExec(commandName) {
+    return remoteClient.runAdminCommand(commandName);
 }
 
 // 获取服务器数据
 function fetchData() {
     log('\n🔄 正在连接服务器...', 'cyan');
-    const content = remoteExec(`cat ${CONFIG.remotePath}`);
-    return JSON.parse(content);
+    return remoteClient.fetchData();
 }
 
 // 保存数据到服务器
 function saveData(data) {
-    const jsonStr = JSON.stringify(data, null, 2).replace(/"/g, '\\"');
-    remoteExec(`echo "${jsonStr}" > ${CONFIG.remotePath}`);
-    log('✅ 数据已保存到服务器', 'green');
+    remoteClient.saveData(data);
+    log('✅ 数据已原子保存，服务已重启', 'green');
 }
 
 // 显示设备列表
@@ -126,11 +123,6 @@ function deletePairing(db, index, activePairings) {
 
     saveData(db);
 
-    // 重启服务让改动生效
-    log('🔄 正在重启服务...', 'cyan');
-    remoteExec('pm2 restart nextype-relay');
-    log('✅ 服务已重启', 'green');
-
     return true;
 }
 
@@ -169,9 +161,9 @@ async function mainMenu() {
     } catch (error) {
         log(`\n❌ 连接服务器失败: ${error.message}`, 'red');
         log('\n请确保:');
-        log('  1. 已安装 sshpass (brew install hudochenkov/sshpass/sshpass)');
-        log('  2. 网络连接正常');
-        log('  3. 服务器地址和密码正确');
+        log('  1. SSH 密钥存在且权限正确');
+        log('  2. 服务器主机密钥已写入 known_hosts');
+        log('  3. 服务器地址、用户名和网络连接正常');
         rl.close();
         return;
     }
@@ -226,7 +218,7 @@ async function mainMenu() {
                 log('\n📜 最近日志:', 'cyan');
                 console.log('─'.repeat(50));
                 try {
-                    const logs = remoteExec('pm2 logs nextype-relay --lines 20 --nostream');
+                    const logs = remoteExec('logs');
                     console.log(logs);
                 } catch (e) {
                     log('获取日志失败', 'red');
@@ -237,7 +229,7 @@ async function mainMenu() {
             case '5':
                 log('🔄 正在重启服务...', 'cyan');
                 try {
-                    remoteExec('pm2 restart nextype-relay');
+                    remoteExec('restart');
                     log('✅ 服务重启成功', 'green');
                 } catch (e) {
                     log('重启失败', 'red');

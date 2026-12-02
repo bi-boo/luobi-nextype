@@ -17,11 +17,16 @@
 		<string>UIInterfaceOrientationPortrait</string>
 		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 	</array>
-
-	<!-- 使用了 AES-256-CBC 加密通信（非豁免加密），依据 BIS EAR 合规要求声明为 true -->
-	<!-- 提交 App Store 时选择 "mass market exemption" 豁免类别 -->
-	<key>ITSAppUsesNonExemptEncryption</key>
+	<!-- 产品仅支持竖屏，因此 iPad 上明确使用全屏模式 -->
+	<key>UIRequiresFullScreen</key>
 	<true/>
+
+	<!-- 加密仅使用 Apple 操作系统提供的 URLSession、Keychain 和 CryptoKit 标准算法。 -->
+	<!-- 如后续加入非系统密码库或非标准算法，发布前必须重新评估出口合规。 -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NextypeSourceCommit</key>
+	<string>$(NEXTYPE_SOURCE_COMMIT)</string>
 
 </dict>
 </plist>

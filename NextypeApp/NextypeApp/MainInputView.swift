@@ -29,7 +29,10 @@ struct MainInputView: View {
     @State private var activeSheet: ActiveSheet? = nil
     @State private var showDeviceSelector = false
     @State private var showRePairSheet = false
+    @State private var pendingUnpairDevice: PairedMac?
+    @State private var showUnpairConfirmation = false
     @State private var connectionCheckTimer: Timer?
+    @State private var isSending = false
     @AppStorage("pasteCopiesToClipboard") private var pasteCopiesToClipboard = true
     @AppStorage("pasteEnterCopiesToClipboard") private var pasteEnterCopiesToClipboard = true
     @AppStorage("handMode") private var handMode = "right"
@@ -69,6 +72,9 @@ struct MainInputView: View {
     }
 
     private var placeholderText: String {
+        if let connectionError = connectionManager.connectionError {
+            return connectionError
+        }
         switch connectionManager.connectionState {
         case .connected:
             return "已连接 · 开始输入"
@@ -289,6 +295,22 @@ struct MainInputView: View {
             } message: {
                 Text("手机和电脑的连接凭证已过期。重新配对即可恢复正常使用。")
             }
+            .confirmationDialog(
+                "解除配对",
+                isPresented: $showUnpairConfirmation,
+                titleVisibility: .visible,
+                presenting: pendingUnpairDevice
+            ) { device in
+                Button("解除与「\(device.getDisplayName())」的配对", role: .destructive) {
+                    pairedMacManager.removePairedMac(deviceId: device.deviceId)
+                    pendingUnpairDevice = nil
+                }
+                Button("取消", role: .cancel) {
+                    pendingUnpairDevice = nil
+                }
+            } message: { _ in
+                Text("确认后将请求服务端解除配对；只有服务端确认成功后才会删除本地记录。")
+            }
             .onAppear {
                 connectToDevice()
                 startConnectionMonitoring()
@@ -459,7 +481,10 @@ struct MainInputView: View {
                     Button(action: { activeSheet = .deviceEdit(mac) }) {
                         Label("编辑设备", systemImage: "pencil")
                     }
-                    Button(role: .destructive, action: { pairedMacManager.removePairedMac(deviceId: mac.deviceId) }) {
+                    Button(role: .destructive, action: {
+                        pendingUnpairDevice = mac
+                        showUnpairConfirmation = true
+                    }) {
                         Label("解除配对", systemImage: "trash")
                     }
                 } label: {
@@ -506,25 +531,37 @@ struct MainInputView: View {
     }
 
     private func sendMessage(action: String, copyToClipboard: Bool) {
-        guard let device = currentDevice else { return }
+        guard let device = currentDevice, !isSending else { return }
         let content = inputText
 
-        if copyToClipboard { UIPasteboard.general.string = content }
-
-        do {
-            // 每次发送前从 pairedMacManager 实时取最新密钥，避免重配对后 connectionManager.currentDevice 缓存旧 key
-            let latestKey = pairedMacManager.getPairedMac(deviceId: device.deviceId)?.encryptionKey ?? device.encryptionKey
-            let encryptionKey = latestKey.isEmpty
-                ? DeviceIDManager.shared.getDeviceId()
-                : latestKey
-            let encrypted = try EncryptionManager.shared.encrypt(content, using: encryptionKey)
-            connectionManager.sendClipboard(content: encrypted, action: action, to: device.deviceId)
-            lastSentContent = content
-            inputText = ""
-        } catch {
-            #if DEBUG
-            print("❌ 加密失败: \(error.localizedDescription)")
-            #endif
+        // 每次发送前取最新密钥，避免重新配对后 currentDevice 仍引用旧值。
+        let latestDevice = pairedMacManager.getPairedMac(deviceId: device.deviceId) ?? device
+        let encryptionKey = latestDevice.encryptionKey
+        guard latestDevice.keyProtocolVersion == RelayCrypto.protocolVersion,
+              !encryptionKey.isEmpty else {
+            connectionManager.lastSendError = "该设备需要重新配对，内容已保留"
+            return
+        }
+        isSending = true
+        connectionManager.sendClipboard(
+            content: content,
+            action: action,
+            to: device.deviceId,
+            encryptionKey: encryptionKey
+        ) { result in
+            isSending = false
+            switch result {
+            case .success:
+                if copyToClipboard {
+                    UIPasteboard.general.string = content
+                }
+                lastSentContent = content
+                if inputText == content {
+                    inputText = ""
+                }
+            case .failure(let error):
+                connectionManager.lastSendError = "发送失败：\(error.localizedDescription)，内容已保留"
+            }
         }
     }
 
@@ -574,7 +611,9 @@ struct MainInputView: View {
     private func startConnectionMonitoring() {
         stopConnectionMonitoring()
         connectionCheckTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { _ in
-            connectionManager.checkAndReconnect()
+            Task { @MainActor in
+                connectionManager.checkAndReconnect()
+            }
         }
     }
 

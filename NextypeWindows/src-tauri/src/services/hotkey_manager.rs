@@ -4,15 +4,13 @@
 
 use parking_lot::RwLock;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::services::relay_client::WsMessage;
-
-
 
 /// 防抖间隔（毫秒），与 Electron 版本一致
 const DEBOUNCE_MS: u128 = 500;
@@ -22,6 +20,15 @@ const HEARTBEAT_INTERVAL_MS: u64 = 500;
 
 /// 全局心跳停止标志
 static HEARTBEAT_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// 每次启动或停止长按都会递增代次，确保旧的心跳任务不会在下一次长按中复活。
+static HEARTBEAT_GENERATION: AtomicU32 = AtomicU32::new(0);
+
+#[derive(Clone, Copy)]
+enum LongpressShortcutEvent {
+    Pressed,
+    Released,
+}
 
 /// 快捷键管理器
 pub struct HotkeyManager {
@@ -36,13 +43,10 @@ pub struct HotkeyManager {
 impl HotkeyManager {
     /// 创建新的快捷键管理器
     pub fn new(app_handle: AppHandle) -> Self {
-        
-
         Self {
             registered: Arc::new(RwLock::new(HashMap::new())),
             last_trigger_time: Arc::new(RwLock::new(HashMap::new())),
             app_handle,
-            
         }
     }
 
@@ -63,11 +67,61 @@ impl HotkeyManager {
         let action_clone = action.clone();
         let app_handle = self.app_handle.clone();
         let last_trigger = self.last_trigger_time.clone();
+        let longpress_active = Arc::new(AtomicBool::new(false));
+        let longpress_dispatch = if action == "longpress" {
+            let (sender, mut receiver) = tokio::sync::mpsc::channel(2);
+            let worker_app = self.app_handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let mut pressed = false;
+                while let Some(event) = receiver.recv().await {
+                    let result = match event {
+                        LongpressShortcutEvent::Pressed => {
+                            pressed = true;
+                            handle_hotkey_press(&worker_app, "longpress").await
+                        }
+                        LongpressShortcutEvent::Released => {
+                            let result = handle_hotkey_release(&worker_app, "longpress").await;
+                            pressed = false;
+                            result
+                        }
+                    };
+                    if let Err(error) = result {
+                        tracing::error!("❌ 处理长按快捷键事件失败: {}", error);
+                    }
+                }
+                if pressed {
+                    if let Err(error) = handle_hotkey_release(&worker_app, "longpress").await {
+                        tracing::error!("❌ 注销快捷键时释放长按失败: {}", error);
+                    }
+                }
+            });
+            Some(sender)
+        } else {
+            None
+        };
 
         // 注册快捷键
         self.app_handle
             .global_shortcut()
-            .on_shortcut(shortcut.clone(), move |_app, _shortcut, _event| {
+            .on_shortcut(shortcut, move |_app, _shortcut, event| {
+                if event.state == ShortcutState::Released {
+                    if action_clone == "longpress" && longpress_active.swap(false, Ordering::SeqCst)
+                    {
+                        if let Some(dispatch) = &longpress_dispatch {
+                            if let Err(error) = dispatch.try_send(LongpressShortcutEvent::Released)
+                            {
+                                tracing::error!("❌ 长按释放事件入队失败: {}", error);
+                            }
+                        }
+                    }
+                    return;
+                }
+
+                // Windows 可能对按住的全局快捷键重复上报 Pressed；一次物理按压只入队一次。
+                if action_clone == "longpress" && longpress_active.load(Ordering::SeqCst) {
+                    return;
+                }
+
                 // 防抖检查（500ms，与 Electron 对齐）
                 {
                     let mut times = last_trigger.write();
@@ -81,19 +135,31 @@ impl HotkeyManager {
                     times.insert(action_clone.clone(), now);
                 }
 
+                if action_clone == "longpress" {
+                    longpress_active.store(true, Ordering::SeqCst);
+                }
+
                 tracing::info!("🔔 快捷键触发: {}", action_clone);
 
                 // 触发事件到前端
                 let _ = app_handle.emit("hotkey_triggered", &action_clone);
 
-                // 在后端直接执行动作分发
-                let app_handle_inner = app_handle.clone();
-                let action_inner = action_clone.clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Err(e) = handle_hotkey_press(&app_handle_inner, &action_inner).await {
-                        tracing::error!("❌ 处理快捷键动作失败: {}", e);
+                // 长按按下/释放必须经同一有界队列串行，避免异步任务重排后心跳卡住。
+                if let Some(dispatch) = &longpress_dispatch {
+                    if let Err(error) = dispatch.try_send(LongpressShortcutEvent::Pressed) {
+                        longpress_active.store(false, Ordering::SeqCst);
+                        tracing::error!("❌ 长按按下事件入队失败: {}", error);
                     }
-                });
+                } else {
+                    let app_handle_inner = app_handle.clone();
+                    let action_inner = action_clone.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(e) = handle_hotkey_press(&app_handle_inner, &action_inner).await
+                        {
+                            tracing::error!("❌ 处理快捷键动作失败: {}", e);
+                        }
+                    });
+                }
             })
             .map_err(|e| format!("注册快捷键失败: {}", e))?;
 
@@ -165,39 +231,21 @@ impl HotkeyManager {
     pub fn stop_recording(&self) -> Result<(), String> {
         Ok(())
     }
-
-    /// 通知辅助功能权限可能已变更（macOS，应用激活时调用）
-    
-    pub fn notify_accessibility_change(&self) {
-    }
-}
-
-/// 处理快捷键按下后的动作分发（供 native_hotkey 模块调用）
-pub async fn handle_hotkey_press_public(app: &AppHandle, action: &str) -> Result<(), String> {
-    handle_hotkey_press(app, action).await
-}
-
-/// 处理快捷键释放后的动作分发（供 native_hotkey 模块调用，仅 longpress 使用）
-pub async fn handle_hotkey_release_public(app: &AppHandle, action: &str) -> Result<(), String> {
-    handle_hotkey_release(app, action).await
 }
 
 /// 处理快捷键按下后的动作分发
 async fn handle_hotkey_press(app: &AppHandle, action: &str) -> Result<(), String> {
     use crate::commands::relay::SharedRelayClient;
     use crate::state::SharedAppState;
-
     let state = app.state::<SharedAppState>();
     let relay_client = app.state::<SharedRelayClient>();
+    let config = state.get_config();
 
     let online_clients = relay_client.read().get_online_clients();
     if online_clients.is_empty() {
         tracing::warn!("[快捷键操作] ⚠️ 指令发送失败：未发现任何已连接的设备");
         return Ok(());
     }
-
-    let config = state.get_config();
-    let from_device_id = config.device_id.clone();
 
     for target_id in online_clients {
         let mut data = serde_json::json!({
@@ -223,7 +271,11 @@ async fn handle_hotkey_press(app: &AppHandle, action: &str) -> Result<(), String
             let session = relay_client.read().get_device_session(&target_id);
             if let Some(coords) = match_coordinates(coordinates, session.as_ref()) {
                 // longpress 改发 touch_down（实时长按模式）
-                let send_action = if action == "longpress" { "touch_down" } else { action };
+                let send_action = if action == "longpress" {
+                    "touch_down"
+                } else {
+                    action
+                };
                 data = serde_json::json!({
                     "type": "command",
                     "action": send_action,
@@ -240,7 +292,6 @@ async fn handle_hotkey_press(app: &AppHandle, action: &str) -> Result<(), String
         }
 
         let msg = WsMessage::Relay {
-            from: from_device_id.clone(),
             to: target_id.clone(),
             data,
         };
@@ -254,20 +305,26 @@ async fn handle_hotkey_press(app: &AppHandle, action: &str) -> Result<(), String
 
     // 如果是 longpress，启动心跳任务
     if action == "longpress" {
+        HEARTBEAT_ACTIVE.store(false, Ordering::SeqCst);
+        let generation = HEARTBEAT_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         HEARTBEAT_ACTIVE.store(true, Ordering::SeqCst);
         let app_clone = app.clone();
         tauri::async_runtime::spawn(async move {
-            tracing::info!("💓 心跳任务启动");
-            while HEARTBEAT_ACTIVE.load(Ordering::SeqCst) {
+            tracing::info!("💓 心跳任务启动 (gen={})", generation);
+            while HEARTBEAT_ACTIVE.load(Ordering::SeqCst)
+                && HEARTBEAT_GENERATION.load(Ordering::SeqCst) == generation
+            {
                 tokio::time::sleep(tokio::time::Duration::from_millis(HEARTBEAT_INTERVAL_MS)).await;
-                if !HEARTBEAT_ACTIVE.load(Ordering::SeqCst) {
+                if !HEARTBEAT_ACTIVE.load(Ordering::SeqCst)
+                    || HEARTBEAT_GENERATION.load(Ordering::SeqCst) != generation
+                {
                     break;
                 }
                 if let Err(e) = send_heartbeat(&app_clone).await {
                     tracing::error!("❌ 发送心跳失败: {}", e);
                 }
             }
-            tracing::info!("💓 心跳任务停止");
+            tracing::info!("💓 心跳任务停止 (gen={})", generation);
         });
     }
 
@@ -282,6 +339,7 @@ async fn handle_hotkey_release(app: &AppHandle, action: &str) -> Result<(), Stri
 
     // 停止心跳任务
     HEARTBEAT_ACTIVE.store(false, Ordering::SeqCst);
+    HEARTBEAT_GENERATION.fetch_add(1, Ordering::SeqCst);
 
     use crate::commands::relay::SharedRelayClient;
     use crate::state::SharedAppState;
@@ -295,7 +353,6 @@ async fn handle_hotkey_release(app: &AppHandle, action: &str) -> Result<(), Stri
     }
 
     let config = state.get_config();
-    let from_device_id = config.device_id.clone();
 
     for target_id in online_clients {
         let session = relay_client.read().get_device_session(&target_id);
@@ -308,7 +365,6 @@ async fn handle_hotkey_release(app: &AppHandle, action: &str) -> Result<(), Stri
             });
 
             let msg = WsMessage::Relay {
-                from: from_device_id.clone(),
                 to: target_id.clone(),
                 data,
             };
@@ -351,7 +407,6 @@ async fn send_heartbeat(app: &AppHandle) -> Result<(), String> {
     }
 
     let config = state.get_config();
-    let from_device_id = config.device_id.clone();
 
     for target_id in online_clients {
         // 检查设备平台，iOS 设备跳过模拟点击
@@ -371,7 +426,6 @@ async fn send_heartbeat(app: &AppHandle) -> Result<(), String> {
             });
 
             let msg = WsMessage::Relay {
-                from: from_device_id.clone(),
                 to: target_id.clone(),
                 data,
             };
@@ -388,18 +442,12 @@ async fn send_heartbeat(app: &AppHandle) -> Result<(), String> {
 /// 发送插入指令
 async fn send_insert_command(app: &AppHandle) -> Result<(), String> {
     use crate::commands::relay::SharedRelayClient;
-    use crate::state::SharedAppState;
-
-    let state = app.state::<SharedAppState>();
     let relay_client = app.state::<SharedRelayClient>();
 
     let online_clients = relay_client.read().get_online_clients();
     if online_clients.is_empty() {
         return Ok(());
     }
-
-    let config = state.get_config();
-    let from_device_id = config.device_id.clone();
 
     for target_id in online_clients {
         let data = serde_json::json!({
@@ -408,7 +456,6 @@ async fn send_insert_command(app: &AppHandle) -> Result<(), String> {
         });
 
         let msg = WsMessage::Relay {
-            from: from_device_id.clone(),
             to: target_id.clone(),
             data,
         };

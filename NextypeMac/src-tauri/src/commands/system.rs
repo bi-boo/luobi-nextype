@@ -2,6 +2,7 @@
 // 系统权限与设置 Commands
 // ============================================================
 
+use std::path::{Path, PathBuf};
 use tauri::Manager;
 
 // 注意: has_accessibility_permission 和 open_accessibility_settings
@@ -20,10 +21,7 @@ pub async fn get_autostart_enabled(app: tauri::AppHandle) -> Result<bool, String
 
 /// 设置开机启动
 #[tauri::command]
-pub async fn set_autostart_enabled(
-    app: tauri::AppHandle,
-    enabled: bool,
-) -> Result<(), String> {
+pub async fn set_autostart_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     use tauri_plugin_autostart::ManagerExt;
 
     let autostart_manager = app.autolaunch();
@@ -81,10 +79,7 @@ pub async fn set_dock_icon_visible(app: tauri::AppHandle, visible: bool) -> Resu
 
 /// 设置菜单栏图标可见性
 #[tauri::command]
-pub async fn set_menu_bar_icon_visible(
-    app: tauri::AppHandle,
-    visible: bool,
-) -> Result<(), String> {
+pub async fn set_menu_bar_icon_visible(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
     // 获取托盘图标
     if let Some(tray) = app.tray_by_id("main-tray") {
         if visible {
@@ -111,14 +106,29 @@ pub async fn get_platform() -> Result<String, String> {
 /// 限制写入路径：仅允许桌面、文档、下载目录
 #[tauri::command]
 pub async fn write_file(path: String, content: String) -> Result<(), String> {
-    use std::path::PathBuf;
+    let target = validate_export_path(Path::new(&path))?;
 
-    let home_dir = dirs::home_dir().ok_or_else(|| "无法获取用户主目录".to_string())?;
-    let canonical_home = home_dir
-        .canonicalize()
-        .map_err(|e| format!("主目录解析失败: {}", e))?;
+    std::fs::write(&target, &content).map_err(|e| format!("写入文件失败: {}", e))?;
+    tracing::info!("📄 文件已写入: {}", target.display());
+    Ok(())
+}
 
-    let target = PathBuf::from(&path);
+fn validate_export_path(target: &Path) -> Result<PathBuf, String> {
+    if !target.is_absolute() {
+        return Err("无效路径：必须使用绝对路径".to_string());
+    }
+
+    if !target
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"))
+    {
+        return Err("仅允许导出 .txt 日志文件".to_string());
+    }
+
+    let file_name = target
+        .file_name()
+        .ok_or_else(|| "无效路径：缺少文件名".to_string())?;
     let parent = target
         .parent()
         .ok_or_else(|| "无效路径：缺少父目录".to_string())?;
@@ -126,12 +136,61 @@ pub async fn write_file(path: String, content: String) -> Result<(), String> {
         .canonicalize()
         .map_err(|e| format!("路径解析失败: {}", e))?;
 
-    if !canonical_parent.starts_with(&canonical_home) {
-        return Err("不允许写入该路径，仅支持用户主目录下的路径".to_string());
+    let allowed_directories: Vec<PathBuf> = [
+        dirs::desktop_dir(),
+        dirs::document_dir(),
+        dirs::download_dir(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|directory| directory.canonicalize().ok())
+    .collect();
+
+    if allowed_directories.is_empty() {
+        return Err("无法解析桌面、文档或下载目录".to_string());
     }
 
-    std::fs::write(&path, &content)
-        .map_err(|e| format!("写入文件失败: {}", e))?;
-    tracing::info!("📄 文件已写入: {}", path);
-    Ok(())
+    if !is_within_allowed_directory(&canonical_parent, &allowed_directories) {
+        return Err("不允许写入该路径，仅支持桌面、文档或下载目录".to_string());
+    }
+
+    if let Ok(metadata) = std::fs::symlink_metadata(target) {
+        if metadata.file_type().is_symlink() {
+            return Err("不允许写入符号链接".to_string());
+        }
+
+        let canonical_target = target
+            .canonicalize()
+            .map_err(|e| format!("目标文件解析失败: {}", e))?;
+        if !is_within_allowed_directory(&canonical_target, &allowed_directories) {
+            return Err("目标文件不在允许的导出目录中".to_string());
+        }
+    }
+
+    Ok(canonical_parent.join(file_name))
+}
+
+fn is_within_allowed_directory(path: &Path, allowed_directories: &[PathBuf]) -> bool {
+    allowed_directories
+        .iter()
+        .any(|allowed_directory| path.starts_with(allowed_directory))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allowed_directory_check_is_component_aware() {
+        let allowed = vec![PathBuf::from("exports")];
+
+        assert!(is_within_allowed_directory(
+            Path::new("exports/logs"),
+            &allowed
+        ));
+        assert!(!is_within_allowed_directory(
+            Path::new("exports-backup/logs"),
+            &allowed
+        ));
+    }
 }

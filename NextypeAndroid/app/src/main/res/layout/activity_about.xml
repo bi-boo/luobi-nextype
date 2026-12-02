@@ -191,7 +191,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="在手机端输入电脑显示的 4 位配对码"
+                            android:text="在手机端输入电脑显示的 6 位配对码"
                             android:textSize="14sp"
                             android:textColor="@color/text_primary"
                             android:layout_marginStart="12dp"

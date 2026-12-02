@@ -16,10 +16,27 @@ val resolvedStoreFile: String? = System.getenv("NEXTYPE_STORE_FILE") ?: keystore
 val resolvedStorePassword: String? = System.getenv("NEXTYPE_STORE_PASSWORD") ?: keystoreProperties["storePassword"] as String?
 val resolvedKeyAlias: String? = System.getenv("NEXTYPE_KEY_ALIAS") ?: keystoreProperties["keyAlias"] as String?
 val resolvedKeyPassword: String? = System.getenv("NEXTYPE_KEY_PASSWORD") ?: keystoreProperties["keyPassword"] as String?
+val sourceCommit = providers.environmentVariable("NEXTYPE_SOURCE_COMMIT").orElse(
+    providers.provider {
+        val process = ProcessBuilder("git", "rev-parse", "HEAD")
+            .directory(rootProject.projectDir.parentFile)
+            .redirectErrorStream(true)
+            .start()
+        val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+        check(process.waitFor() == 0) {
+            "无法读取源码提交；请设置 NEXTYPE_SOURCE_COMMIT"
+        }
+        output
+    }
+).get().also {
+    require(it.matches(Regex("^[0-9a-f]{40}$"))) {
+        "NEXTYPE_SOURCE_COMMIT 必须是 40 位小写 Git SHA"
+    }
+}
 
 android {
     namespace = "com.nextype.android"
-    compileSdk = 34
+    compileSdk = 35
 
     buildFeatures {
         buildConfig = true
@@ -40,12 +57,13 @@ android {
     defaultConfig {
         applicationId = "com.nextype.app"
         minSdk = 24
-        targetSdk = 34
-        versionCode = 10001
-        versionName = "1.0.1"
+        targetSdk = 35
+        versionCode = 20000
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "RELAY_URL", "\"wss://nextypeapi.yuanfengai.cn:8443\"")
+        manifestPlaceholders["sourceCommit"] = sourceCommit
     }
 
     buildTypes {
@@ -74,7 +92,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.6.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("androidx.security:security-crypto:1.1.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")

@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "logs",
+  "description": "日志窗口所需的最小前端权限",
+  "windows": ["logs"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "dialog:allow-save"
+  ]
+}

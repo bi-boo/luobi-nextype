@@ -11,7 +11,7 @@ struct ContentView: View {
     @StateObject private var pairedMacManager = PairedMacManager()
     @ObservedObject private var connectionManager = ConnectionManager.shared
 
-    @AppStorage("skipPairing") private var skipPairing = false
+    @AppStorage(RelayV2StorageKeys.skipPairingPreference) private var skipPairing = false
 
     var body: some View {
         Group {
@@ -67,7 +67,9 @@ struct ContentView: View {
             UIApplication.shared.isIdleTimerDisabled = false
             ScreenDimManager.shared.handleAppDidEnterBackground()
         case .inactive:
-            break
+            // 控制中心、来电等系统覆盖层出现时，不将全局低亮度带到其他界面。
+            UIApplication.shared.isIdleTimerDisabled = false
+            ScreenDimManager.shared.handleAppDidEnterBackground()
         @unknown default:
             break
         }

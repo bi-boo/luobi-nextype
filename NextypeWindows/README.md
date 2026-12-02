@@ -7,7 +7,7 @@
 - 后端: Rust (Tauri 2.x)
 - 前端: 原生 HTML / CSS / JavaScript
 - 通信: WebSocket (tokio-tungstenite)
-- 加密: AES-256-CBC (CryptoJS 兼容)
+- 加密: P-256 ECDH + HKDF-SHA256 + AES-256-GCM
 - 系统要求: Windows 10+
 
 ## 与 Mac 端的差异

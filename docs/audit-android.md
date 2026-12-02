@@ -1,5 +1,7 @@
 # Android 端审查报告 (NextypeAndroid / Kotlin)
 
+> 历史快照：本报告记录修复前的 1.x 状态，不应用于判断 2.0 当前行为。
+
 **审查日期**: 2026-03-11
 **代码规模**: 15 个 Kotlin 源文件, 主文件 MainActivity.kt 约 2848 行
 **Application ID**: com.nextype.app

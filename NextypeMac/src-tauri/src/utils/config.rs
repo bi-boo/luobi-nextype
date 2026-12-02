@@ -39,6 +39,27 @@ where
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::TrustedDevice;
+
+    #[test]
+    fn legacy_key_can_be_migrated_but_is_never_serialized_again() {
+        let json = r#"{
+            "id":"peer",
+            "name":"Peer",
+            "encryption_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "key_protocol_version":2
+        }"#;
+        let device: TrustedDevice = serde_json::from_str(json).unwrap();
+        assert!(device.encryption_key.is_some());
+
+        let serialized = serde_json::to_value(device).unwrap();
+        assert!(serialized.get("encryption_key").is_none());
+        assert_eq!(serialized["key_protocol_version"], 2);
+    }
+}
+
 /// 信任的设备信息
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TrustedDevice {
@@ -56,8 +77,11 @@ pub struct TrustedDevice {
     #[serde(default)]
     pub paired_at: String,
     /// 配对时协商的共享加密密钥（hex 编码的 256 位随机密钥）
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub encryption_key: Option<String>,
+    /// 共享密钥对应的中继协议版本；旧配置默认为 0，必须重新配对。
+    #[serde(default)]
+    pub key_protocol_version: u8,
 }
 
 /// 应用配置结构
@@ -179,7 +203,7 @@ fn default_device_name() -> String {
 }
 
 fn default_version() -> String {
-    "1.0.0".to_string()
+    "2.0.0".to_string()
 }
 
 /// 生成稳定的设备 ID（与 Electron 版本一致）
@@ -229,7 +253,7 @@ impl Default for AppConfig {
             longpress_coordinates: serde_json::Value::Array(Vec::new()),
             longpress_auto_insert: false,
             longpress_auto_insert_delay: 300,
-            version: "1.0.0".to_string(),
+            version: "2.0.0".to_string(),
             bytes_to_chars_migrated: false,
         }
     }
@@ -262,6 +286,9 @@ impl AppConfig {
             }
             if device.encryption_key.is_some() {
                 existing.encryption_key = device.encryption_key;
+            }
+            if device.key_protocol_version > 0 {
+                existing.key_protocol_version = device.key_protocol_version;
             }
         } else {
             self.trusted_devices.push(device);

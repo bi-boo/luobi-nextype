@@ -1,5 +1,7 @@
 # 落笔 Nextype Windows 端 - 项目完成报告
 
+> 历史快照：本文记录 Windows 1.x 首次交付状态。2.0 已将配对和加密升级为协议 v2，当前实现以源码和 `docs/architecture.md` 为准。
+
 ## 📋 项目概述
 
 **项目名称**: 落笔 Nextype Windows 端

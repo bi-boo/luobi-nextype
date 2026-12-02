@@ -7,7 +7,7 @@
 
 use parking_lot::RwLock;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 pub struct NativeHotkeyManager {
     app: AppHandle,

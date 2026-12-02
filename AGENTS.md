@@ -1,12 +1,11 @@
-# 落笔 Nextype — 运维信息（不入仓库）
+# 落笔 Nextype — 项目运维入口（不进入发布产物）
 
 ## 服务器信息
 
 | 项目 | 值 |
 |------|-----|
-| 中继服务器 IP | 43.143.241.154 |
-| SSH 用户名 | ubuntu |
-| SSH 密钥 | ~/.ssh/nextype.pem |
+| SSH 目标 | `nextype`（以本机 `~/.ssh/config` 为唯一权威配置） |
+| 当前域名解析 | 发布前实时核对，不在项目规则中固定 IP |
 | 服务目录 | /home/ubuntu/relay-server/ |
 | 官网目录 | /var/www/nextype-website/ |
 | 进程管理 | PM2，进程名 nextype-relay |
@@ -16,17 +15,17 @@
 
 ### 部署官网
 ```bash
-NEXTYPE_SERVER_IP=43.143.241.154 bash website/deploy.sh
+NEXTYPE_DEPLOY_COMMIT="$(git rev-parse HEAD)" NEXTYPE_SSH_TARGET=nextype bash website/deploy.sh
 ```
 
 ### 部署中继服务器
 ```bash
-NEXTYPE_SERVER_IP=43.143.241.154 bash relay-server/deploy.sh
+NEXTYPE_DEPLOY_COMMIT="$(git rev-parse HEAD)" NEXTYPE_SSH_TARGET=nextype bash relay-server/deploy.sh
 ```
 
 ### SSH 连接
 ```bash
-ssh -i ~/.ssh/nextype.pem ubuntu@43.143.241.154
+ssh nextype
 ```
 
 ## Gotchas

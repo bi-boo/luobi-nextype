@@ -4,5 +4,7 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh-Hans</string>
+	<key>NextypeSourceCommit</key>
+	<string>DEVELOPMENT_BUILD</string>
 </dict>
 </plist>

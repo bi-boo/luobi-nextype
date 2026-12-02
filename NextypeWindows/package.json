@@ -1,0 +1,20 @@
+{
+  "name": "nextype-windows",
+  "description": "落笔 Nextype Windows 客户端",
+  "author": "Zheng Bao",
+  "license": "AGPL-3.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bi-boo/luobi-nextype.git"
+  },
+  "homepage": "https://yuanfengai.cn",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.10.0"
+  }
+}

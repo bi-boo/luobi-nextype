@@ -1,5 +1,7 @@
 # 落笔 Nextype — Android 端技术架构文档
 
+> 归档说明：本文记录 1.x 实现，其中配对、身份认证和加密章节已被协议 v2 取代。当前安全架构以 [architecture.md](architecture.md) 和源码为准。
+
 ## 技术栈
 
 | 类别 | 技术 | 版本 |

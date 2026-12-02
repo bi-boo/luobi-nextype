@@ -1,5 +1,7 @@
 # iOS 端审查报告 (NextypeApp / Swift)
 
+> 历史快照：本报告记录修复前的 1.x 状态，不应用于判断 2.0 当前行为。
+
 **审查日期**: 2026-03-11
 **代码规模**: 14 个 Swift 文件, 2997 行
 **Bundle ID**: com.nextype.app

@@ -39,7 +39,10 @@ pub async fn register_hotkey(
     let store = app
         .store("config.json")
         .map_err(|e| format!("无法打开配置存储: {}", e))?;
-    store.set("config", serde_json::to_value(&config).map_err(|e| e.to_string())?);
+    store.set(
+        "config",
+        serde_json::to_value(&config).map_err(|e| e.to_string())?,
+    );
     store.save().map_err(|e| e.to_string())?;
 
     Ok(())
@@ -79,7 +82,10 @@ pub async fn register_hotkey_group(
     let store = app
         .store("config.json")
         .map_err(|e| format!("无法打开配置存储: {}", e))?;
-    store.set("config", serde_json::to_value(&config).map_err(|e| e.to_string())?);
+    store.set(
+        "config",
+        serde_json::to_value(&config).map_err(|e| e.to_string())?,
+    );
     store.save().map_err(|e| e.to_string())?;
 
     Ok(())
@@ -167,7 +173,10 @@ pub async fn save_tap_coordinates(
         .store("config.json")
         .map_err(|e| format!("无法打开配置存储: {}", e))?;
 
-    store.set("config", serde_json::to_value(&config).map_err(|e| e.to_string())?);
+    store.set(
+        "config",
+        serde_json::to_value(&config).map_err(|e| e.to_string())?,
+    );
     store.save().map_err(|e| e.to_string())?;
 
     tracing::info!("📍 点击坐标配置已保存");
@@ -199,7 +208,10 @@ pub async fn save_longpress_coordinates(
         .store("config.json")
         .map_err(|e| format!("无法打开配置存储: {}", e))?;
 
-    store.set("config", serde_json::to_value(&config).map_err(|e| e.to_string())?);
+    store.set(
+        "config",
+        serde_json::to_value(&config).map_err(|e| e.to_string())?,
+    );
     store.save().map_err(|e| e.to_string())?;
 
     tracing::info!("📍 长按坐标配置已保存");
@@ -217,10 +229,7 @@ pub async fn get_longpress_coordinates(
 
 /// 开始原生按键录入（macOS，支持 Fn 键捕获）
 #[tauri::command]
-pub async fn start_hotkey_recording(
-    manager: State<'_, SharedHotkeyManager>,
-) -> Result<(), String> {
-    
+pub async fn start_hotkey_recording(manager: State<'_, SharedHotkeyManager>) -> Result<(), String> {
     {
         let manager_guard = manager.read();
         if let Some(hotkey_manager) = manager_guard.as_ref() {
@@ -232,10 +241,7 @@ pub async fn start_hotkey_recording(
 
 /// 停止原生按键录入（macOS）
 #[tauri::command]
-pub async fn stop_hotkey_recording(
-    manager: State<'_, SharedHotkeyManager>,
-) -> Result<(), String> {
-    
+pub async fn stop_hotkey_recording(manager: State<'_, SharedHotkeyManager>) -> Result<(), String> {
     {
         let manager_guard = manager.read();
         if let Some(hotkey_manager) = manager_guard.as_ref() {

@@ -22,7 +22,7 @@
         <!-- Navigation bar color (底部导航栏/手势条区域) -->
         <item name="android:navigationBarColor">@color/background</item>
         <!-- 浅色导航栏使用深色图标 -->
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
         <!-- 忽略挖孔屏区域，内容撑满全屏 -->
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="27">always</item>
     </style>

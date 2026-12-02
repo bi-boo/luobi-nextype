@@ -10,6 +10,10 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 /// 缓存：CGEventTap 完整验证通过后置 true，避免每次粘贴都创建/销毁临时 tap
 static ACCESSIBILITY_VERIFIED: AtomicBool = AtomicBool::new(false);
 
+/// 串行处理“写入剪贴板 → 模拟按键 → 可选清空”的完整动作链。
+/// 否则两个并发消息会相互覆盖剪贴板，旧任务的延迟清空也可能清掉新内容。
+static CLIPBOARD_ACTION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// 检查是否有 Accessibility 权限
 ///
 /// 不能只依赖 AXIsProcessTrusted()：覆盖安装后旧的 TCC 条目仍存在，
@@ -107,9 +111,7 @@ pub fn open_accessibility_settings() -> Result<(), String> {
 /// 执行粘贴操作 (Cmd+V)
 pub async fn paste() -> Result<bool, String> {
     if !has_accessibility_permission() {
-        tracing::warn!(
-            "[本地处理] ⚠️ 缺少辅助功能权限，无法执行自动粘贴，请在系统设置中授予权限"
-        );
+        tracing::warn!("[本地处理] ⚠️ 缺少辅助功能权限，无法执行自动粘贴，请在系统设置中授予权限");
         return Ok(false);
     }
 
@@ -183,9 +185,17 @@ pub fn write_clipboard(app: &AppHandle, text: &str) -> Result<(), String> {
 
 /// 读取剪贴板
 pub fn read_clipboard(app: &AppHandle) -> Result<String, String> {
-    app.clipboard()
-        .read_text()
-        .map_err(|e| e.to_string())
+    app.clipboard().read_text().map_err(|e| e.to_string())
+}
+
+fn validate_action_result(action: &str, executed: bool) -> Result<(), String> {
+    match action {
+        "copy" if executed => Ok(()),
+        "paste" | "paste-enter" | "paste_enter" if executed => Ok(()),
+        "paste" | "paste-enter" | "paste_enter" => Err("电脑端未能完成粘贴操作".to_string()),
+        "copy" => Err("电脑端未能写入剪贴板".to_string()),
+        _ => Err(format!("不支持的剪贴板操作: {action}")),
+    }
 }
 
 /// 处理接收到的剪贴板内容
@@ -197,8 +207,13 @@ pub async fn handle_clipboard_content(
     use crate::state::SharedAppState;
     use tauri::Manager;
 
+    let _action_guard = CLIPBOARD_ACTION_LOCK.lock().await;
     let state = app.state::<SharedAppState>();
     let config = state.get_config();
+
+    if !matches!(action, "copy" | "paste" | "paste-enter" | "paste_enter") {
+        return Err(format!("不支持的剪贴板操作: {action}"));
+    }
 
     // 处理后缀
     let mut final_content = content.to_string();
@@ -213,7 +228,8 @@ pub async fn handle_clipboard_content(
                 final_content.push_str(&config.btn2_suffix);
             }
         }
-        _ => {}
+        "copy" => {}
+        _ => unreachable!("action was validated above"),
     }
 
     // 写入剪贴板
@@ -238,9 +254,7 @@ pub async fn handle_clipboard_content(
                 execute_success = true;
             }
         }
-        _ => {
-            tracing::warn!("[本地处理] ⚠️ 未知操作: {}", action);
-        }
+        _ => unreachable!("action was validated above"),
     }
 
     // 粘贴失败 → 重置权限缓存，下次重新做完整验证
@@ -251,9 +265,15 @@ pub async fn handle_clipboard_content(
             let _ = crate::services::tray::create_preferences_window(app, Some("devices"));
         }
     }
+    validate_action_result(action, execute_success)?;
 
     // 记录统计数据（与 Electron 的 stats.recordPaste 对齐）
-    if execute_success && (action == "paste" || action == "paste-enter" || action == "paste_enter" || action == "copy") {
+    if execute_success
+        && (action == "paste"
+            || action == "paste-enter"
+            || action == "paste_enter"
+            || action == "copy")
+    {
         let char_count = content.chars().count();
         let app_clone = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -284,17 +304,32 @@ pub async fn handle_clipboard_content(
     }
 
     // 粘贴后自动清空
-    if execute_success && config.clear_after_paste && (action == "paste" || action == "paste-enter" || action == "paste_enter") {
-        let app_clone = app.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            if let Err(e) = write_clipboard(&app_clone, "") {
-                tracing::error!("[本地处理] ❌ 自动清空剪贴板失败: {}", e);
-            } else {
-                tracing::info!("[本地处理] 🗑️ 为保护隐私，剪贴板内容已自动清空");
-            }
-        });
+    if execute_success
+        && config.clear_after_paste
+        && (action == "paste" || action == "paste-enter" || action == "paste_enter")
+    {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        if let Err(e) = write_clipboard(app, "") {
+            tracing::error!("[本地处理] ❌ 自动清空剪贴板失败: {}", e);
+        } else {
+            tracing::info!("[本地处理] 🗑️ 为保护隐私，剪贴板内容已自动清空");
+        }
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_action_result;
+
+    #[test]
+    fn final_ack_is_allowed_only_after_real_action_success() {
+        assert!(validate_action_result("copy", true).is_ok());
+        assert!(validate_action_result("paste", true).is_ok());
+        assert!(validate_action_result("paste-enter", true).is_ok());
+        assert!(validate_action_result("paste", false).is_err());
+        assert!(validate_action_result("paste-enter", false).is_err());
+        assert!(validate_action_result("unknown", true).is_err());
+    }
 }

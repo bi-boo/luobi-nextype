@@ -47,8 +47,8 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:gravity="center_horizontal"
-            android:paddingStart="@dimen/spacing_xxl"
-            android:paddingEnd="@dimen/spacing_xxl"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
             android:paddingBottom="@dimen/spacing_xxl">
 
             <!-- 顶部图标 -->
@@ -84,7 +84,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="请输入电脑端应用显示的 4 位配对码"
+                android:text="请输入电脑端应用显示的 6 位配对码"
                 android:textSize="14sp"
                 android:textColor="@color/text_secondary"
                 android:layout_marginTop="8dp" />
@@ -96,23 +96,24 @@
                 android:orientation="horizontal"
                 android:layout_marginTop="20dp"
                 android:gravity="center"
-                android:weightSum="4">
+                android:weightSum="6">
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:maxWidth="72dp"
+                    android:maxWidth="52dp"
                     style="@style/PairingCodeInputStyle"
-                    android:layout_marginEnd="8dp">
+                    android:layout_marginEnd="4dp">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/code1"
                         android:layout_width="match_parent"
-                        android:layout_height="64dp"
+                        android:layout_height="54dp"
+                        android:padding="0dp"
                         android:inputType="number"
                         android:maxLength="1"
-                        android:textSize="28sp"
+                        android:textSize="22sp"
                         android:textStyle="bold"
                         android:gravity="center"
                         android:textColor="@color/text_primary"
@@ -127,17 +128,18 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:maxWidth="72dp"
+                    android:maxWidth="52dp"
                     style="@style/PairingCodeInputStyle"
-                    android:layout_marginEnd="8dp">
+                    android:layout_marginEnd="4dp">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/code2"
                         android:layout_width="match_parent"
-                        android:layout_height="64dp"
+                        android:layout_height="54dp"
+                        android:padding="0dp"
                         android:inputType="number"
                         android:maxLength="1"
-                        android:textSize="28sp"
+                        android:textSize="22sp"
                         android:textStyle="bold"
                         android:gravity="center"
                         android:textColor="@color/text_primary"
@@ -152,17 +154,18 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:maxWidth="72dp"
+                    android:maxWidth="52dp"
                     style="@style/PairingCodeInputStyle"
-                    android:layout_marginEnd="8dp">
+                    android:layout_marginEnd="4dp">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/code3"
                         android:layout_width="match_parent"
-                        android:layout_height="64dp"
+                        android:layout_height="54dp"
+                        android:padding="0dp"
                         android:inputType="number"
                         android:maxLength="1"
-                        android:textSize="28sp"
+                        android:textSize="22sp"
                         android:textStyle="bold"
                         android:gravity="center"
                         android:textColor="@color/text_primary"
@@ -177,16 +180,69 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:maxWidth="72dp"
-                    style="@style/PairingCodeInputStyle">
+                    android:maxWidth="52dp"
+                    style="@style/PairingCodeInputStyle"
+                    android:layout_marginEnd="4dp">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/code4"
                         android:layout_width="match_parent"
-                        android:layout_height="64dp"
+                        android:layout_height="54dp"
+                        android:padding="0dp"
                         android:inputType="number"
                         android:maxLength="1"
-                        android:textSize="28sp"
+                        android:textSize="22sp"
+                        android:textStyle="bold"
+                        android:gravity="center"
+                        android:textColor="@color/text_primary"
+                        android:textCursorDrawable="@drawable/cursor_blue"
+                        android:importantForAutofill="no"
+                        android:autofillHints=""
+                        android:privateImeOptions="nm" />
+
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:maxWidth="52dp"
+                    style="@style/PairingCodeInputStyle"
+                    android:layout_marginEnd="4dp">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/code5"
+                        android:layout_width="match_parent"
+                        android:layout_height="54dp"
+                        android:padding="0dp"
+                        android:inputType="number"
+                        android:maxLength="1"
+                        android:textSize="22sp"
+                        android:textStyle="bold"
+                        android:gravity="center"
+                        android:textColor="@color/text_primary"
+                        android:textCursorDrawable="@drawable/cursor_blue"
+                        android:importantForAutofill="no"
+                        android:autofillHints=""
+                        android:privateImeOptions="nm" />
+
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:maxWidth="52dp"
+                    style="@style/PairingCodeInputStyle">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/code6"
+                        android:layout_width="match_parent"
+                        android:layout_height="54dp"
+                        android:padding="0dp"
+                        android:inputType="number"
+                        android:maxLength="1"
+                        android:textSize="22sp"
                         android:textStyle="bold"
                         android:gravity="center"
                         android:textColor="@color/text_primary"
@@ -333,7 +389,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="输入应用中显示的 4 位配对码，完成连接"
+                            android:text="输入应用中显示的 6 位配对码，完成连接"
                             android:textSize="14sp"
                             android:textColor="@color/text_secondary"
                             android:layout_marginStart="12dp" />

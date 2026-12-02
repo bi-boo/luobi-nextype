@@ -1,5 +1,7 @@
 # Mac 端审查报告 (NextypeMac / Tauri 2.x + Rust)
 
+> 历史快照：本报告记录修复前的 1.x 状态，不应用于判断 2.0 当前行为。
+
 **审查日期**: 2026-03-11
 **技术栈**: Tauri 2.x (Rust 后端 + 原生 HTML/CSS/JS 前端)
 **签名身份**: 通过环境变量 `APPLE_SIGNING_IDENTITY` 配置

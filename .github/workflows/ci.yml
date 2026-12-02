@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  relay-and-ops:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            relay-server/package-lock.json
+            NextypeMac/package-lock.json
+            NextypeWindows/package-lock.json
+      - name: Verify four-end version contract
+        run: node scripts/version-contract.js check
+      - name: Install locked relay dependencies
+        working-directory: relay-server
+        run: npm ci
+      - name: Relay tests
+        working-directory: relay-server
+        run: npm test
+      - name: Production dependency audit
+        working-directory: relay-server
+        run: npm audit --omit=dev
+      - name: Operations script tests
+        run: node --test test/*.test.js
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: NextypeMac/package-lock.json
+      - uses: dtolnay/rust-toolchain@1.94.0
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: NextypeMac/src-tauri
+      - name: Install locked macOS build tools
+        working-directory: NextypeMac
+        run: npm ci
+      - name: Rust format
+        working-directory: NextypeMac/src-tauri
+        run: cargo fmt --all --check
+      - name: Rust checks and tests
+        working-directory: NextypeMac/src-tauri
+        run: |
+          cargo check --all-targets --locked
+          cargo test --all-targets --locked
+          cargo clippy --all-targets --locked -- -D warnings
+      - name: Build macOS release app bundle
+        working-directory: NextypeMac
+        run: npm run tauri -- build --bundles app --ci --no-sign
+      - name: iOS relay crypto tests
+        run: |
+          xcrun swiftc NextypeApp/NextypeApp/RelaySecurity.swift NextypeApp/NextypeApp/PairingTransaction.swift NextypeApp/tests/RelaySecurityTests.swift -o /tmp/nextype-relay-tests
+          /tmp/nextype-relay-tests
+      - name: iOS source typecheck
+        run: |
+          SDK="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+          find NextypeApp/NextypeApp -name '*.swift' -print0 | xargs -0 xcrun swiftc -typecheck -target arm64-apple-ios17.0-simulator -sdk "$SDK" -module-name NextypeApp -parse-as-library
+      - name: iOS simulator build
+        run: xcodebuild -project NextypeApp/NextypeApp.xcodeproj -target NextypeApp -configuration Release -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: NextypeWindows/package-lock.json
+      - uses: dtolnay/rust-toolchain@1.94.0
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: NextypeWindows/src-tauri
+      - name: Install locked Windows build tools
+        working-directory: NextypeWindows
+        run: npm ci
+      - name: Rust format
+        working-directory: NextypeWindows/src-tauri
+        run: cargo fmt --all --check
+      - name: Rust checks and tests
+        working-directory: NextypeWindows/src-tauri
+        run: |
+          cargo check --all-targets --locked
+          cargo test --all-targets --locked
+          cargo clippy --all-targets --locked -- -D warnings
+      - name: Build Windows release installer
+        working-directory: NextypeWindows
+        run: npm run tauri -- build --bundles nsis --ci --no-sign
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK 35
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Test, lint, and assemble
+        working-directory: NextypeAndroid
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug lintRelease assembleDebug assembleRelease

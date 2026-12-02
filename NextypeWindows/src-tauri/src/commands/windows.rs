@@ -40,7 +40,9 @@ pub async fn close_window(app: AppHandle, label: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn focus_window(app: AppHandle, label: String) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(&label) {
-        window.set_focus().map_err(|e: tauri::Error| e.to_string())?;
+        window
+            .set_focus()
+            .map_err(|e: tauri::Error| e.to_string())?;
     }
     Ok(())
 }

@@ -48,7 +48,7 @@ struct UsageGuideView: View {
                     }
                     HStack(alignment: .top, spacing: 12) {
                         stepBadge("3")
-                        Text("在手机端输入电脑显示的 4 位配对码")
+                        Text("在手机端输入电脑显示的 6 位配对码")
                             .font(.subheadline)
                     }
                 }

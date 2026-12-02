@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::services::relay_client::WsMessage;
 
@@ -81,7 +81,11 @@ impl HotkeyManager {
                         self.native_fn.start_global_listener()?;
                     }
 
-                    tracing::info!("✅ 快捷键注册成功 (CGEventTap): {} -> {}", action, accelerator);
+                    tracing::info!(
+                        "✅ 快捷键注册成功 (CGEventTap): {} -> {}",
+                        action,
+                        accelerator
+                    );
                     continue;
                 }
             }
@@ -97,7 +101,11 @@ impl HotkeyManager {
 
             self.app_handle
                 .global_shortcut()
-                .on_shortcut(shortcut.clone(), move |_app, _shortcut, _event| {
+                .on_shortcut(shortcut, move |_app, _shortcut, event| {
+                    if event.state != ShortcutState::Pressed {
+                        return;
+                    }
+
                     {
                         let mut times = last_trigger.write();
                         let now = Instant::now();
@@ -115,7 +123,8 @@ impl HotkeyManager {
                     let app_handle_inner = app_handle.clone();
                     let action_inner = action_clone.clone();
                     tauri::async_runtime::spawn(async move {
-                        if let Err(e) = handle_hotkey_press(&app_handle_inner, &action_inner).await {
+                        if let Err(e) = handle_hotkey_press(&app_handle_inner, &action_inner).await
+                        {
                             tracing::error!("❌ 处理快捷键动作失败: {}", e);
                         }
                     });
@@ -225,9 +234,9 @@ pub async fn handle_hotkey_release_public(app: &AppHandle, action: &str) -> Resu
 async fn handle_hotkey_press(app: &AppHandle, action: &str) -> Result<(), String> {
     use crate::commands::relay::SharedRelayClient;
     use crate::state::SharedAppState;
-
     let state = app.state::<SharedAppState>();
     let relay_client = app.state::<SharedRelayClient>();
+    let config = state.get_config();
 
     let online_clients = relay_client.read().get_online_clients();
     if online_clients.is_empty() {
@@ -235,15 +244,15 @@ async fn handle_hotkey_press(app: &AppHandle, action: &str) -> Result<(), String
         return Ok(());
     }
 
-    let config = state.get_config();
-    let from_device_id = config.device_id.clone();
-
     for target_id in online_clients {
         // iOS 不支持模拟点击，跳过
         if action == "tap" || action == "longpress" || action == "touch_down" {
             let platform = relay_client.read().get_device_platform(&target_id);
             if platform.as_deref() == Some("ios") {
-                tracing::warn!("[快捷键操作] ⚠️ 设备 {} 为 iOS 平台，不支持模拟点击，已跳过", target_id);
+                tracing::warn!(
+                    "[快捷键操作] ⚠️ 设备 {} 为 iOS 平台，不支持模拟点击，已跳过",
+                    target_id
+                );
                 continue;
             }
         }
@@ -263,7 +272,11 @@ async fn handle_hotkey_press(app: &AppHandle, action: &str) -> Result<(), String
             let session = relay_client.read().get_device_session(&target_id);
             if let Some(coords) = match_coordinates(coordinates, session.as_ref()) {
                 // longpress 改发 touch_down（实时长按模式）
-                let send_action = if action == "longpress" { "touch_down" } else { action };
+                let send_action = if action == "longpress" {
+                    "touch_down"
+                } else {
+                    action
+                };
                 data = serde_json::json!({
                     "type": "command",
                     "action": send_action,
@@ -280,7 +293,6 @@ async fn handle_hotkey_press(app: &AppHandle, action: &str) -> Result<(), String
         }
 
         let msg = WsMessage::Relay {
-            from: from_device_id.clone(),
             to: target_id.clone(),
             data,
         };
@@ -342,7 +354,6 @@ async fn handle_hotkey_release(app: &AppHandle, action: &str) -> Result<(), Stri
     }
 
     let config = state.get_config();
-    let from_device_id = config.device_id.clone();
 
     for target_id in online_clients {
         let session = relay_client.read().get_device_session(&target_id);
@@ -355,7 +366,6 @@ async fn handle_hotkey_release(app: &AppHandle, action: &str) -> Result<(), Stri
             });
 
             let msg = WsMessage::Relay {
-                from: from_device_id.clone(),
                 to: target_id.clone(),
                 data,
             };
@@ -398,7 +408,6 @@ async fn send_heartbeat(app: &AppHandle) -> Result<(), String> {
     }
 
     let config = state.get_config();
-    let from_device_id = config.device_id.clone();
 
     for target_id in online_clients {
         let session = relay_client.read().get_device_session(&target_id);
@@ -411,7 +420,6 @@ async fn send_heartbeat(app: &AppHandle) -> Result<(), String> {
             });
 
             let msg = WsMessage::Relay {
-                from: from_device_id.clone(),
                 to: target_id.clone(),
                 data,
             };
@@ -428,18 +436,12 @@ async fn send_heartbeat(app: &AppHandle) -> Result<(), String> {
 /// 发送插入指令
 async fn send_insert_command(app: &AppHandle) -> Result<(), String> {
     use crate::commands::relay::SharedRelayClient;
-    use crate::state::SharedAppState;
-
-    let state = app.state::<SharedAppState>();
     let relay_client = app.state::<SharedRelayClient>();
 
     let online_clients = relay_client.read().get_online_clients();
     if online_clients.is_empty() {
         return Ok(());
     }
-
-    let config = state.get_config();
-    let from_device_id = config.device_id.clone();
 
     for target_id in online_clients {
         let data = serde_json::json!({
@@ -448,7 +450,6 @@ async fn send_insert_command(app: &AppHandle) -> Result<(), String> {
         });
 
         let msg = WsMessage::Relay {
-            from: from_device_id.clone(),
             to: target_id.clone(),
             data,
         };

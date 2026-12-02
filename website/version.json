@@ -1,7 +1,8 @@
 {
-  "version": "1.0.0",
-  "downloadUrl": "https://www.yuanfengai.cn/Nextype",
-  "releaseNotes": "1. 新增检查更新功能\n2. 每小时自动检查一次更新\n3. 优化图标显示\n4. 修复已知问题",
-  "releaseDate": "2025-11-25",
-  "minVersion": "1.0.0"
+  "version": "2.0.0",
+  "buildNumber": 20000,
+  "downloadUrl": "https://github.com/bi-boo/luobi-nextype/releases/latest",
+  "releaseNotes": "1. 升级中继协议与设备身份认证\n2. 使用 P-256 密钥协商和 AES-256-GCM 端到端加密\n3. 增加重放、篡改、限流与连接资源保护\n4. 修复桌面端和移动端稳定性问题\n5. 升级后需要重新配对设备",
+  "releaseDate": "2026-07-13",
+  "minVersion": "2.0.0"
 }

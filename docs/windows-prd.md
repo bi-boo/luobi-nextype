@@ -1,5 +1,7 @@
 # 落笔 Nextype — Windows 端产品需求文档
 
+> 版本说明：本 PRD 的业务交互仍可参考，配对与加密描述属于 1.x；2.0 以 [architecture.md](architecture.md) 为准。
+
 ## 产品定位与目标
 
 落笔 Nextype Windows 端是从 Mac 端移植而来的桌面应用，保持与 Mac 端功能对齐，核心场景是「手机打字，电脑上屏」。应用以系统托盘常驻方式运行，通过托盘图标提供所有入口。

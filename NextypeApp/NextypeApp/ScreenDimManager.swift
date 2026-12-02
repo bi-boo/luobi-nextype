@@ -106,8 +106,7 @@ class ScreenDimManager: ObservableObject {
             return
         }
 
-        isDimmed = false
-        UIScreen.main.brightness = savedBrightness
+        restoreBrightness()
         resetDimTimer()
         #if DEBUG
         print("🔆 [屏幕] 已唤醒")
@@ -126,6 +125,8 @@ class ScreenDimManager: ObservableObject {
     // MARK: - 生命周期
 
     func handleAppDidEnterBackground() {
+        // UIScreen.brightness 是系统全局亮度，离开应用前必须恢复。
+        restoreBrightness()
         stopDimTimer()
     }
 
@@ -143,6 +144,12 @@ class ScreenDimManager: ObservableObject {
             resetDimTimer()
         }
         setupWindowTouchDetection()
+    }
+
+    private func restoreBrightness() {
+        guard isDimmed else { return }
+        isDimmed = false
+        UIScreen.main.brightness = savedBrightness
     }
 
     // 在窗口层监听任意触碰，确保屏幕变暗后任何操作都能唤醒

@@ -1,6 +1,6 @@
 {
     "name": "nextype-relay-server",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "description": "WebSocket中继服务器 - 用于落笔Nextype公网连接",
     "author": "Zheng Bao",
     "license": "AGPL-3.0",
@@ -11,12 +11,13 @@
     "homepage": "https://yuanfengai.cn",
     "main": "server.js",
     "scripts": {
-        "start": "node server.js"
+        "start": "node server.js",
+        "test": "node --test test/*.test.js"
     },
     "dependencies": {
-        "ws": "^8.18.3"
+        "ws": "8.21.0"
     },
     "engines": {
-        "node": ">=18.0.0"
+        "node": ">=22.0.0"
     }
 }

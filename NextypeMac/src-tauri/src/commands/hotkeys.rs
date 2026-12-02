@@ -23,8 +23,7 @@ fn is_fn_accelerator(accelerator: &str) -> bool {
 fn is_modifier_token(token: &str) -> bool {
     matches!(
         token,
-        "Fn"
-            | "Ctrl"
+        "Fn" | "Ctrl"
             | "Control"
             | "Alt"
             | "Option"
@@ -49,7 +48,10 @@ fn validate_macos_fn_shortcut(accelerator: &str) -> Result<(), String> {
             return Ok(());
         }
 
-        let parts: Vec<&str> = accelerator.split('+').filter(|part| !part.is_empty()).collect();
+        let parts: Vec<&str> = accelerator
+            .split('+')
+            .filter(|part| !part.is_empty())
+            .collect();
         let primary_keys: Vec<&str> = parts
             .iter()
             .copied()
@@ -61,7 +63,10 @@ fn validate_macos_fn_shortcut(accelerator: &str) -> Result<(), String> {
         }
 
         let primary_key = primary_keys[0];
-        if matches!(primary_key, "Enter" | "Return" | "Delete" | "Backspace" | "ForwardDelete") {
+        if matches!(
+            primary_key,
+            "Enter" | "Return" | "Delete" | "Backspace" | "ForwardDelete"
+        ) {
             return Err(FN_SHORTCUT_SAFETY_HINT.to_string());
         }
 
@@ -93,7 +98,9 @@ pub fn sanitize_hotkeys_for_macos(config: &mut AppConfig) -> Vec<String> {
         });
     }
 
-    config.hotkeys.retain(|_, accelerators| !accelerators.is_empty());
+    config
+        .hotkeys
+        .retain(|_, accelerators| !accelerators.is_empty());
     removed
 }
 
@@ -143,7 +150,10 @@ pub async fn register_hotkey_group(
     let store = app
         .store("config.json")
         .map_err(|e| format!("无法打开配置存储: {}", e))?;
-    store.set("config", serde_json::to_value(&config).map_err(|e| e.to_string())?);
+    store.set(
+        "config",
+        serde_json::to_value(&config).map_err(|e| e.to_string())?,
+    );
     store.save().map_err(|e| e.to_string())?;
 
     Ok(())
@@ -158,7 +168,8 @@ fn check_hotkey_conflicts(
     let config = state.get_config();
 
     // 检查同一功能的两组快捷键是否相同
-    if accelerators.len() == 2 && !accelerators[0].is_empty() && accelerators[0] == accelerators[1] {
+    if accelerators.len() == 2 && !accelerators[0].is_empty() && accelerators[0] == accelerators[1]
+    {
         return Err("同一功能的两组快捷键不能相同".to_string());
     }
 
@@ -239,7 +250,10 @@ pub async fn save_tap_coordinates(
         .store("config.json")
         .map_err(|e| format!("无法打开配置存储: {}", e))?;
 
-    store.set("config", serde_json::to_value(&config).map_err(|e| e.to_string())?);
+    store.set(
+        "config",
+        serde_json::to_value(&config).map_err(|e| e.to_string())?,
+    );
     store.save().map_err(|e| e.to_string())?;
 
     tracing::info!("📍 点击坐标配置已保存");
@@ -271,7 +285,10 @@ pub async fn save_longpress_coordinates(
         .store("config.json")
         .map_err(|e| format!("无法打开配置存储: {}", e))?;
 
-    store.set("config", serde_json::to_value(&config).map_err(|e| e.to_string())?);
+    store.set(
+        "config",
+        serde_json::to_value(&config).map_err(|e| e.to_string())?,
+    );
     store.save().map_err(|e| e.to_string())?;
 
     tracing::info!("📍 长按坐标配置已保存");
@@ -289,9 +306,7 @@ pub async fn get_longpress_coordinates(
 
 /// 开始原生按键录入（macOS，支持 Fn 键捕获）
 #[tauri::command]
-pub async fn start_hotkey_recording(
-    manager: State<'_, SharedHotkeyManager>,
-) -> Result<(), String> {
+pub async fn start_hotkey_recording(manager: State<'_, SharedHotkeyManager>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         let manager_guard = manager.read();
@@ -304,9 +319,7 @@ pub async fn start_hotkey_recording(
 
 /// 停止原生按键录入（macOS）
 #[tauri::command]
-pub async fn stop_hotkey_recording(
-    manager: State<'_, SharedHotkeyManager>,
-) -> Result<(), String> {
+pub async fn stop_hotkey_recording(manager: State<'_, SharedHotkeyManager>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         let manager_guard = manager.read();

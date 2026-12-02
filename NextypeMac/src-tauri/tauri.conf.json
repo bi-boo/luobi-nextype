@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "落笔 Nextype",
-  "version": "1.0.2",
+  "version": "2.0.0",
   "identifier": "com.nextype.app",
   "build": {
     "frontendDist": "../src"
@@ -10,6 +10,7 @@
     "withGlobalTauri": true,
     "windows": [],
     "security": {
+      "freezePrototype": true,
       "csp": null
     }
   },
@@ -33,11 +34,6 @@
       "frameworks": [],
       "signingIdentity": null,
       "infoPlist": "Info.plist"
-    }
-  },
-  "plugins": {
-    "shell": {
-      "open": true
     }
   }
 }

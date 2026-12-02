@@ -22,7 +22,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 pub fn run() {
     // 初始化日志 (控制台 + 文件 + 内存缓存 + 前端推送)
     let tauri_logger = utils::logger::TauriLogger::new("nextype-windows");
-    
+
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::from_default_env()
@@ -59,7 +59,8 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             tracing::info!("检测到重复启动，正在聚焦现有实例...");
-            let _ = app.get_webview_window("preferences")
+            let _ = app
+                .get_webview_window("preferences")
                 .or_else(|| app.get_webview_window("main"))
                 .map(|w| {
                     let _ = w.show();
@@ -85,7 +86,9 @@ pub fn run() {
                 match app.store("config.json") {
                     Ok(store) => {
                         if let Some(config_value) = store.get("config") {
-                            match serde_json::from_value::<utils::config::AppConfig>(config_value.clone()) {
+                            match serde_json::from_value::<utils::config::AppConfig>(
+                                config_value.clone(),
+                            ) {
                                 Ok(config) => {
                                     let state = app.state::<state::SharedAppState>();
                                     state.update_config(|c| *c = config);
@@ -106,35 +109,76 @@ pub fn run() {
                 // 首次启动时自动从 Electron 配置迁移（store 中没有配置时）
                 if !config_loaded_from_store {
                     if let Some(config_dir) = dirs::config_dir() {
-                        let electron_config_path = config_dir.join("nextype").join("clipboard-sync-config.json");
+                        let electron_config_path = config_dir
+                            .join("nextype")
+                            .join("clipboard-sync-config.json");
                         if electron_config_path.exists() {
                             tracing::info!("🔄 检测到 Electron 配置，开始自动迁移...");
                             match std::fs::read_to_string(&electron_config_path) {
                                 Ok(content) => {
-                                    if let Ok(electron_config) = serde_json::from_str::<serde_json::Value>(&content) {
+                                    if let Ok(electron_config) =
+                                        serde_json::from_str::<serde_json::Value>(&content)
+                                    {
                                         let state = app.state::<state::SharedAppState>();
                                         let mut config = state.get_config();
 
                                         // 迁移 deviceId（最关键）
-                                        if let Some(v) = electron_config.get("deviceId").and_then(|v| v.as_str()) {
+                                        if let Some(v) =
+                                            electron_config.get("deviceId").and_then(|v| v.as_str())
+                                        {
                                             config.device_id = v.to_string();
                                             tracing::info!("✅ 已迁移 deviceId: {}", v);
                                         }
                                         // 迁移信任设备
-                                        if let Some(devices) = electron_config.get("trustedDevices").and_then(|v| v.as_array()) {
+                                        if let Some(devices) = electron_config
+                                            .get("trustedDevices")
+                                            .and_then(|v| v.as_array())
+                                        {
                                             for device_val in devices {
-                                                if let Ok(device) = serde_json::from_value::<utils::config::TrustedDevice>(device_val.clone()) {
+                                                if let Ok(device) = serde_json::from_value::<
+                                                    utils::config::TrustedDevice,
+                                                >(
+                                                    device_val.clone()
+                                                ) {
                                                     config.add_trusted_device(device);
                                                 }
                                             }
                                         }
                                         // 迁移 UI 配置
-                                        if let Some(v) = electron_config.get("enableBtn1").and_then(|v| v.as_bool()) { config.enable_btn1 = v; }
-                                        if let Some(v) = electron_config.get("btn1Text").and_then(|v| v.as_str()) { config.btn1_text = v.to_string(); }
-                                        if let Some(v) = electron_config.get("enableBtn2").and_then(|v| v.as_bool()) { config.enable_btn2 = v; }
-                                        if let Some(v) = electron_config.get("btn2Text").and_then(|v| v.as_str()) { config.btn2_text = v.to_string(); }
-                                        if let Some(v) = electron_config.get("showDockIcon").and_then(|v| v.as_bool()) { config.show_dock_icon = v; }
-                                        if let Some(v) = electron_config.get("showMenuBarIcon").and_then(|v| v.as_bool()) { config.show_menu_bar_icon = v; }
+                                        if let Some(v) = electron_config
+                                            .get("enableBtn1")
+                                            .and_then(|v| v.as_bool())
+                                        {
+                                            config.enable_btn1 = v;
+                                        }
+                                        if let Some(v) =
+                                            electron_config.get("btn1Text").and_then(|v| v.as_str())
+                                        {
+                                            config.btn1_text = v.to_string();
+                                        }
+                                        if let Some(v) = electron_config
+                                            .get("enableBtn2")
+                                            .and_then(|v| v.as_bool())
+                                        {
+                                            config.enable_btn2 = v;
+                                        }
+                                        if let Some(v) =
+                                            electron_config.get("btn2Text").and_then(|v| v.as_str())
+                                        {
+                                            config.btn2_text = v.to_string();
+                                        }
+                                        if let Some(v) = electron_config
+                                            .get("showDockIcon")
+                                            .and_then(|v| v.as_bool())
+                                        {
+                                            config.show_dock_icon = v;
+                                        }
+                                        if let Some(v) = electron_config
+                                            .get("showMenuBarIcon")
+                                            .and_then(|v| v.as_bool())
+                                        {
+                                            config.show_menu_bar_icon = v;
+                                        }
 
                                         state.update_config(|c| *c = config.clone());
 
@@ -156,6 +200,11 @@ pub fn run() {
                     }
                 }
             }
+
+            // v2 身份必须在任何中继连接和 E2E AAD 使用前持久化。
+            services::relay_client::prepare_v2_identity(app.handle()).map_err(|error| {
+                std::io::Error::other(format!("初始化 v2 设备身份失败: {error}"))
+            })?;
 
             // 初始化托盘
             services::tray::setup_tray(app.handle())?;
@@ -185,7 +234,8 @@ pub fn run() {
                 use tauri_plugin_store::StoreExt;
                 let show_onboarding = match app.store("config.json") {
                     Ok(store) => {
-                        let has_run = store.get("hasRunBefore")
+                        let has_run = store
+                            .get("hasRunBefore")
                             .and_then(|v| v.as_bool())
                             .unwrap_or(false);
                         if !has_run {
@@ -207,7 +257,9 @@ pub fn run() {
             // 启动中继客户端
             {
                 let mut client = relay_client.write();
-                client.start(app.handle().clone());
+                client.start(app.handle().clone()).map_err(|error| {
+                    std::io::Error::other(format!("恢复待定配对事务失败: {error}"))
+                })?;
             }
 
             // 注：剪贴板同步消息已由 relay_client.rs 直接处理，
@@ -221,7 +273,10 @@ pub fn run() {
                 let config = state.get_config();
 
                 if config.enable_remote_connection {
-                    tracing::info!("🌐 正在根据持久化配置启动中继连接: {}", config.relay_server_url);
+                    tracing::info!(
+                        "🌐 正在根据持久化配置启动中继连接: {}",
+                        config.relay_server_url
+                    );
                     let _ = relay_client_clone.read().connect(config.relay_server_url);
                 }
             });
@@ -234,7 +289,10 @@ pub fn run() {
                     let mut last_ip = local_ip_address::local_ip()
                         .map(|ip| ip.to_string())
                         .unwrap_or_default();
-                    tracing::info!("🌐 网络监测已启动，当前 IP: {}", if last_ip.is_empty() { "无" } else { &last_ip });
+                    tracing::info!(
+                        "🌐 网络监测已启动，当前 IP: {}",
+                        if last_ip.is_empty() { "无" } else { &last_ip }
+                    );
 
                     loop {
                         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
@@ -358,16 +416,12 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("构建应用时发生错误")
         .run(|app_handle, event| {
-            match event {
-                // 当点击窗口关闭按钮时，拦截退出请求
-                // 这样应用会一直在后台运行（托盘），直到用户从托盘点击"退出"
-                tauri::RunEvent::ExitRequested { api, .. } => {
-                    let state = app_handle.state::<state::SharedAppState>();
-                    if !state.should_quit.load(std::sync::atomic::Ordering::SeqCst) {
-                        api.prevent_exit();
-                    }
+            // 当点击窗口关闭按钮时拦截退出请求，让应用继续驻留托盘。
+            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                let state = app_handle.state::<state::SharedAppState>();
+                if !state.should_quit.load(std::sync::atomic::Ordering::SeqCst) {
+                    api.prevent_exit();
                 }
-                _ => {}
             }
         });
 }
