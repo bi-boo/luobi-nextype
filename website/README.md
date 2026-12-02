@@ -26,7 +26,7 @@ node ../scripts/sync-app-store-link.js sync
 node ../scripts/sync-app-store-link.js check
 ```
 
-`appStoreUrl` 留空时，首页的 iPhone 入口指向 GitHub 上的 `NextypeApp/` 源码目录，显示「源码自行构建」，不会生成 IPA 下载入口。Windows 入口同样指向 `NextypeWindows/` 源码目录。
+`appStoreUrl` 留空时，首页的 iPhone 入口指向 GitHub 上的 `NextypeApp/` 源码目录，显示「源码自行构建」，不会生成 IPA 下载入口。Windows 入口指向最新 GitHub Release，安装包未做代码签名。
 
 ## 部署
 

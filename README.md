@@ -51,7 +51,7 @@
 | 平台 | 状态 | 下载 |
 |------|------|------|
 | macOS | 2.0 | [GitHub Releases](https://github.com/bi-boo/luobi-nextype/releases) |
-| Windows | 2.0 | 从 [源码](./NextypeWindows/README.md) 自行构建 |
+| Windows | 2.0 | [GitHub Releases](https://github.com/bi-boo/luobi-nextype/releases)（未签名、未经真机验证，安装时需在系统警告中选择「仍要运行」） |
 | Android | 2.0 | [GitHub Releases](https://github.com/bi-boo/luobi-nextype/releases) |
 | iOS | 2.0 | 从 [源码](./NextypeApp/README.md) 用 Xcode 自行构建 |
 

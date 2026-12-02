@@ -729,7 +729,7 @@ test('website deployment uses release staging, atomic activation, health check, 
     assert.equal(spawnSync('bash', ['-n', scriptPath]).status, 0);
 });
 
-test('website offers Mac and Android downloads and points Windows and iOS to source builds', () => {
+test('website offers Mac, Windows and Android downloads and points iOS to a source build', () => {
     const html = fs.readFileSync(path.join(PROJECT_ROOT, 'website', 'index.html'), 'utf8');
     const release = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'website', 'version.json'), 'utf8'));
     const appStore = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'website', 'app-store.json'), 'utf8'));
@@ -740,7 +740,8 @@ test('website offers Mac and Android downloads and points Windows and iOS to sou
     assert.doesNotMatch(html, /敬请期待/);
     assert.match(html, /data-nextype-app-store="pending"/);
     assert.match(html, /href="https:\/\/github\.com\/bi-boo\/luobi-nextype\/tree\/main\/NextypeApp"/);
-    assert.match(html, /href="https:\/\/github\.com\/bi-boo\/luobi-nextype\/tree\/main\/NextypeWindows"/);
+    assert.doesNotMatch(html, /tree\/main\/NextypeWindows/);
+    assert.match(html, /releases\/latest" class="dl-btn">\s*<svg[^>]*>.*<\/svg>\s*<span class="dl-platform">Windows<\/span>/);
     assert.equal(appStore.appStoreUrl, '');
     assert.equal(release.version, '2.0.0');
     assert.equal(release.minVersion, '2.0.0');
