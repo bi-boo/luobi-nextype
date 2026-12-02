@@ -194,23 +194,7 @@ fn default_auto_insert_delay() -> u64 {
 }
 
 fn default_device_name() -> String {
-    // 优先使用 Windows 计算机名
-    #[cfg(target_os = "windows")]
-    {
-        use windows::Win32::System::SystemInformation::GetComputerNameW;
-        let mut buffer = [0u16; 256];
-        let mut size = buffer.len() as u32;
-
-        unsafe {
-            if GetComputerNameW(Some(&mut buffer), &mut size).is_ok() {
-                let name = String::from_utf16_lossy(&buffer[..size as usize]);
-                if !name.is_empty() {
-                    return name;
-                }
-            }
-        }
-    }
-    // 回退：使用 hostname
+    // hostname 在 Windows 上返回的就是计算机名
     hostname::get()
         .map(|h| h.to_string_lossy().to_string())
         .unwrap_or_else(|_| "Windows PC".to_string())
