@@ -1,0 +1,53 @@
+name: Windows installer
+
+# 手动触发：按指定的 tag 或提交构建未签名的 Windows 安装包，并保存为构建产物。
+# 产物由维护者下载后作为补充附件上传到对应的 GitHub Release。
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 要构建的 tag 或提交，例如 v2.0.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: NextypeWindows/package-lock.json
+      - uses: dtolnay/rust-toolchain@1.94.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: NextypeWindows/src-tauri
+      - name: Install locked Windows build tools
+        working-directory: NextypeWindows
+        run: npm ci
+      - name: Build unsigned Windows installer
+        working-directory: NextypeWindows
+        run: npm run tauri -- build --bundles nsis --ci --no-sign
+      - name: Record source commit and checksum
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem NextypeWindows/src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          if (-not $installer) { throw 'NSIS installer not found' }
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item $installer.FullName out/Nextype-Windows-setup.exe
+          (Get-FileHash out/Nextype-Windows-setup.exe -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content out/SHA256.txt
+          git rev-parse HEAD | Set-Content out/SOURCE_COMMIT.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
