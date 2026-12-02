@@ -106,12 +106,12 @@ case "$1" in
       *v1.0.2*) printf '%s\\trefs/tags/v1.0.2\\n' "$FAKE_PREVIOUS_COMMIT" ;;
       *)
         tag_commit="\${FAKE_EXISTING_TAG_COMMIT:-}"
-        if [ -z "$tag_commit" ] && [ -s "$GH_RELEASE_CREATED" ]; then
-          if [ "\${FAKE_MOVE_TAG_AFTER_CREATE:-false}" = "true" ] && [ -e "$TAG_LOOKUP_MARKER" ]; then
+        # 与 GitHub 的真实行为一致：Draft 不创建 tag，公开后 tag 才出现。
+        if [ -z "$tag_commit" ] && [ -e "$TAG_LOOKUP_MARKER" ]; then
+          if [ "\${FAKE_MOVE_TAG_AFTER_CREATE:-false}" = "true" ]; then
             tag_commit="\${FAKE_MOVED_TAG_COMMIT:-cccccccccccccccccccccccccccccccccccccccc}"
           else
             tag_commit="$FAKE_SOURCE_COMMIT"
-            : > "$TAG_LOOKUP_MARKER"
           fi
         fi
         if [ -n "$tag_commit" ]; then printf '%s\\trefs/tags/v2.0.0\\n' "$tag_commit"; fi
@@ -133,7 +133,12 @@ esac
 printf '%s\\n' "$*" >> "$GH_LOG"
 if [ "$1 $2" = "release view" ]; then
   if [ -n "\${GH_VIEW_STATUS:-}" ]; then exit "$GH_VIEW_STATUS"; fi
-  if [ -s "$GH_RELEASE_CREATED" ]; then exit 0; fi
+  if [ -s "$GH_RELEASE_CREATED" ]; then
+    case "$*" in
+      *targetCommitish*) printf 'true\\t%s\\n' "\${FAKE_DRAFT_TARGET:-$FAKE_SOURCE_COMMIT}" ;;
+    esac
+    exit 0
+  fi
   exit 1
 fi
 if [ "$1 $2" = "release create" ] && [ "\${GH_FAIL_CREATE:-0}" = "1" ]; then
@@ -170,6 +175,7 @@ fi
 if [ "$1 $2" = "release edit" ]; then
   for argument in "$@"; do
     if [ "$argument" = '--latest' ]; then printf '%s\\n' "$3" > "$GH_STATE"; fi
+    if [ "$3" = "v2.0.0" ] && [ "$argument" = '--draft=false' ]; then : > "$TAG_LOOKUP_MARKER"; fi
   done
 fi
 exit 0
@@ -414,6 +420,16 @@ test('release verifies the previous tag before restoring latest after a final ta
     assert.equal(commands.some(line => line.includes('release edit v2.0.0') && line.includes('--draft=true')), true);
     assert.equal(commands.some(line => line.includes('release edit v1.0.2') && line.includes('--latest')), true);
     assert.equal(commands.at(-1), 'api repos/example/nextype/releases/latest --jq .tag_name');
+});
+
+test('release refuses to publish a draft whose target differs from the release commit', async (t) => {
+    const fixture = await createReleaseFixture(t);
+    const result = runRelease(fixture, { FAKE_DRAFT_TARGET: 'c'.repeat(40) });
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Draft 的状态或目标提交与发布提交不一致/);
+    const commands = (await fsp.readFile(fixture.ghLog, 'utf8')).trim().split('\n');
+    assert.equal(commands.some(line => line.includes('release edit v2.0.0') && line.includes('--draft=false')), false);
 });
 
 test('release refuses to overwrite an existing versioned release', async (t) => {

@@ -346,12 +346,22 @@ if [ "$CREATE_STATUS" -ne 0 ]; then
     exit "$CREATE_STATUS"
 fi
 
+# GitHub 在 Draft 阶段不会创建 tag，公开时才按 Draft 记录的目标提交创建。
+# 所以公开前核对 Draft 的状态和目标提交；tag 本身在公开后再核对。
+DRAFT_STATE="$(gh release view "$TAG" --repo "$REPO" \
+    --json isDraft,targetCommitish --jq '"\(.isDraft)\t\(.targetCommitish)"' 2>/dev/null || true)"
+if [ "$DRAFT_STATE" != "$(printf 'true\t%s' "$RELEASE_COMMIT")" ]; then
+    echo "❌ GitHub Draft 的状态或目标提交与发布提交不一致，禁止公开" >&2
+    gh release edit "$TAG" --repo "$REPO" --draft=true --latest=false >/dev/null 2>&1 || true
+    exit 1
+fi
 set +e
 CREATED_TAG_COMMIT="$(remote_tag_commit "$TAG")"
 CREATED_TAG_STATUS=$?
 set -e
-if [ "$CREATED_TAG_STATUS" -ne 0 ] || [ "$CREATED_TAG_COMMIT" != "$RELEASE_COMMIT" ]; then
-    echo "❌ GitHub Draft 创建后的 tag 提交不匹配，禁止公开" >&2
+if [ "$CREATED_TAG_STATUS" -eq 2 ] \
+    || { [ "$CREATED_TAG_STATUS" -eq 0 ] && [ "$CREATED_TAG_COMMIT" != "$RELEASE_COMMIT" ]; }; then
+    echo "❌ 无法核对远端 tag，或 tag 已指向其他提交，禁止公开" >&2
     gh release edit "$TAG" --repo "$REPO" --draft=true --latest=false >/dev/null 2>&1 || true
     exit 1
 fi
