@@ -34,8 +34,6 @@ jobs:
       - name: Production dependency audit
         working-directory: relay-server
         run: npm audit --omit=dev
-      - name: Operations script tests
-        run: node --test test/*.test.js
 
   macos:
     runs-on: macos-latest
@@ -69,6 +67,9 @@ jobs:
       - name: Build macOS release app bundle
         working-directory: NextypeMac
         run: npm run tauri -- build --bundles app --ci --no-sign
+      # 发布脚本测试会调用只能在 macOS 上运行的 Apple 签名校验
+      - name: Operations script tests
+        run: node --test test/*.test.js
       - name: iOS relay crypto tests
         run: |
           xcrun swiftc NextypeApp/NextypeApp/RelaySecurity.swift NextypeApp/NextypeApp/PairingTransaction.swift NextypeApp/tests/RelaySecurityTests.swift -o /tmp/nextype-relay-tests
