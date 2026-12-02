@@ -51,9 +51,9 @@
 | 平台 | 状态 | 下载 |
 |------|------|------|
 | macOS | 2.0 | [GitHub Releases](https://github.com/bi-boo/luobi-nextype/releases) |
-| Windows | 2.0 | [GitHub Releases](https://github.com/bi-boo/luobi-nextype/releases) |
+| Windows | 2.0 | 从 [源码](./NextypeWindows/README.md) 自行构建 |
 | Android | 2.0 | [GitHub Releases](https://github.com/bi-boo/luobi-nextype/releases) |
-| iOS | 2.0 | App Store 链接待配置 |
+| iOS | 2.0 | 从 [源码](./NextypeApp/README.md) 用 Xcode 自行构建 |
 
 ## 快速开始
 
@@ -63,7 +63,7 @@
 
 **3. 使用** — 在手机上打字或语音输入，点击发送，文字实时出现在电脑光标处
 
-> 从 1.x 升级到 2.0 后需要重新配对。2.0 不再接受旧版密钥和明文中继消息。
+> 从 1.x 升级到 2.0 后需要重新配对。2.0 与 1.x 不互通，电脑端和手机端要一起升级。1.x 在过渡期内可继续使用，官方旧中继的下线日期见 2.0 的 Release 说明。
 
 ## 项目结构
 
@@ -86,7 +86,7 @@
 - [Android 端构建](./NextypeAndroid/README.md)
 - [iOS 端构建](./NextypeApp/README.md)
 - [中继服务器部署](./relay-server/README.md)
-- [2.0 四端发布手册](./docs/2.0-release-runbook.md)
+- [2.0 发布手册](./docs/2.0-release-runbook.md)
 
 ## 自建中继服务器
 

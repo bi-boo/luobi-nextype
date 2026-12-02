@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-# 四端 2.0 统一发布：所有产物先完成版本、签名和哈希校验，再创建 Draft，最后一次性公开。
-# 本脚本会修改 GitHub Release；不会构建产物，也不会代替 App Store / 应用商店审核。
+# 2.0 发布：GitHub Release 只包含 macOS DMG 和 Android APK；Windows 与 iOS 由用户从源码自行构建。
+# 产物先完成版本、签名和哈希校验，再创建 Draft，最后一次性公开。本脚本会修改 GitHub Release，不会构建产物。
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT_DIR"
@@ -13,9 +13,11 @@ EXPECTED_BUILD="$(node -p "require('./scripts/version-contract').expectedBuildNu
 EXPECTED_BUNDLE_ID="${NEXTYPE_BUNDLE_ID:-com.nextype.app}"
 EXPECTED_APPLE_TEAM_ID="${NEXTYPE_APPLE_TEAM_ID:?请设置 NEXTYPE_APPLE_TEAM_ID}"
 EXPECTED_ANDROID_CERT_SHA256="${NEXTYPE_ANDROID_CERT_SHA256:?请设置 NEXTYPE_ANDROID_CERT_SHA256}"
-EXPECTED_WINDOWS_CERT_THUMBPRINT="${NEXTYPE_WINDOWS_CERT_THUMBPRINT:?请设置 NEXTYPE_WINDOWS_CERT_THUMBPRINT}"
-WINDOWS_ATTESTATION_PUBLIC_KEY="${NEXTYPE_WINDOWS_ATTESTATION_PUBLIC_KEY:?请设置 NEXTYPE_WINDOWS_ATTESTATION_PUBLIC_KEY}"
-WINDOWS_ATTESTATION_PUBLIC_KEY_SHA256="${NEXTYPE_WINDOWS_ATTESTATION_PUBLIC_KEY_SHA256:?请设置 NEXTYPE_WINDOWS_ATTESTATION_PUBLIC_KEY_SHA256}"
+V1_SUNSET_DATE="${NEXTYPE_V1_SUNSET_DATE:?请设置 NEXTYPE_V1_SUNSET_DATE（1.x 旧中继下线日期，格式 YYYY-MM-DD）}"
+if [[ ! "$V1_SUNSET_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    echo "❌ NEXTYPE_V1_SUNSET_DATE 格式必须为 YYYY-MM-DD" >&2
+    exit 1
+fi
 TAG="${NEXTYPE_RELEASE_TAG:-v$VERSION}"
 CHECK_ONLY="${NEXTYPE_RELEASE_CHECK_ONLY:-false}"
 
@@ -27,9 +29,7 @@ elif [ "$#" -gt 0 ]; then
 fi
 
 MAC_DMG_DIR="${NEXTYPE_MAC_DMG_DIR:-NextypeMac/src-tauri/target/release/bundle/dmg}"
-WINDOWS_BUNDLE_DIR="${NEXTYPE_WINDOWS_BUNDLE_DIR:-NextypeWindows/src-tauri/target/release/bundle/nsis}"
 ANDROID_APK="${NEXTYPE_ANDROID_APK:-NextypeAndroid/app/build/outputs/apk/release/app-release.apk}"
-IOS_IPA="${NEXTYPE_IOS_IPA:-NextypeApp/build/export/NextypeApp.ipa}"
 
 for command in git node hdiutil codesign spctl unzip plutil security shasum xcrun; do
     if ! command -v "$command" >/dev/null 2>&1; then
@@ -89,7 +89,7 @@ else
 fi
 
 node scripts/version-contract.js check "$VERSION"
-node scripts/sync-app-store-link.js require-configured
+node scripts/sync-app-store-link.js check
 
 if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || [ "$TAG" != "v$VERSION" ]; then
     echo "❌ Release tag 必须与版本一致: v$VERSION" >&2
@@ -141,20 +141,15 @@ remote_tag_commit() {
 }
 
 MAC_DMG="$(find_single_artifact "${NEXTYPE_MAC_DMG:-}" "$MAC_DMG_DIR" "*${VERSION}*.dmg" "macOS DMG")"
-WINDOWS_INSTALLER="$(find_single_artifact "${NEXTYPE_WINDOWS_INSTALLER:-}" "$WINDOWS_BUNDLE_DIR" "*${VERSION}*.exe" "Windows NSIS 安装包")"
 
-for artifact in "$ANDROID_APK" "$IOS_IPA"; do
-    if [ ! -s "$artifact" ]; then
-        echo "❌ 发布产物不存在或为空: $artifact" >&2
-        exit 1
-    fi
-done
-for artifact in "$MAC_DMG" "$WINDOWS_INSTALLER"; do
-    if [ ! -s "$artifact" ] || [[ "$(basename "$artifact")" != *"$VERSION"* ]]; then
-        echo "❌ 产物为空或文件名版本不匹配: $artifact" >&2
-        exit 1
-    fi
-done
+if [ ! -s "$ANDROID_APK" ]; then
+    echo "❌ 发布产物不存在或为空: $ANDROID_APK" >&2
+    exit 1
+fi
+if [ ! -s "$MAC_DMG" ] || [[ "$(basename "$MAC_DMG")" != *"$VERSION"* ]]; then
+    echo "❌ 产物为空或文件名版本不匹配: $MAC_DMG" >&2
+    exit 1
+fi
 
 find_android_tool() {
     local tool_name="$1"
@@ -235,70 +230,34 @@ node scripts/verify-apple-release.js mac \
     --team-id "$EXPECTED_APPLE_TEAM_ID" \
     --source-commit "$RELEASE_COMMIT"
 
-node scripts/verify-apple-release.js ios \
-    --ipa "$IOS_IPA" \
-    --bundle-id "$EXPECTED_BUNDLE_ID" \
-    --version "$VERSION" \
-    --build "$EXPECTED_BUILD" \
-    --team-id "$EXPECTED_APPLE_TEAM_ID" \
-    --source-commit "$RELEASE_COMMIT" \
-    --channel app-store
-
-WINDOWS_ATTESTATION="${NEXTYPE_WINDOWS_ATTESTATION:-$WINDOWS_INSTALLER.attestation.json}"
-WINDOWS_ATTESTATION_SIGNATURE="${NEXTYPE_WINDOWS_ATTESTATION_SIGNATURE:-$WINDOWS_ATTESTATION.sig}"
-if [ ! -s "$WINDOWS_ATTESTATION" ]; then
-    echo "❌ 缺少 Windows 原生签名校验凭据；请先在 Windows 上运行 scripts/verify-windows-release.ps1" >&2
-    exit 1
-fi
-node scripts/release-artifacts.js verify-windows \
-    "$VERSION" \
-    "$WINDOWS_INSTALLER" \
-    "$WINDOWS_ATTESTATION" \
-    "$WINDOWS_ATTESTATION_SIGNATURE" \
-    "$WINDOWS_ATTESTATION_PUBLIC_KEY" \
-    "$WINDOWS_ATTESTATION_PUBLIC_KEY_SHA256" \
-    "$EXPECTED_WINDOWS_CERT_THUMBPRINT" \
-    "$RELEASE_COMMIT"
-
 MAC_RELEASE="$TMP_ROOT/Nextype_${VERSION}_macOS.dmg"
-WINDOWS_RELEASE="$TMP_ROOT/$(basename "$WINDOWS_INSTALLER")"
-WINDOWS_ATTESTATION_RELEASE="$TMP_ROOT/$(basename "$WINDOWS_ATTESTATION")"
-WINDOWS_ATTESTATION_SIGNATURE_RELEASE="$TMP_ROOT/$(basename "$WINDOWS_ATTESTATION_SIGNATURE")"
 ANDROID_RELEASE="$TMP_ROOT/Nextype_${VERSION}_Android.apk"
 cp "$MAC_DMG" "$MAC_RELEASE"
-cp "$WINDOWS_INSTALLER" "$WINDOWS_RELEASE"
-cp "$WINDOWS_ATTESTATION" "$WINDOWS_ATTESTATION_RELEASE"
-cp "$WINDOWS_ATTESTATION_SIGNATURE" "$WINDOWS_ATTESTATION_SIGNATURE_RELEASE"
 cp "$ANDROID_APK" "$ANDROID_RELEASE"
 
 (
     cd "$TMP_ROOT"
     shasum -a 256 \
         "$(basename "$MAC_RELEASE")" \
-        "$(basename "$WINDOWS_RELEASE")" \
-        "$(basename "$WINDOWS_ATTESTATION_RELEASE")" \
-        "$(basename "$WINDOWS_ATTESTATION_SIGNATURE_RELEASE")" \
         "$(basename "$ANDROID_RELEASE")" > SHA256SUMS
 )
 
 RELEASE_NOTES="$TMP_ROOT/release-notes.md"
-node - <<'NODE' > "$RELEASE_NOTES"
+V1_SUNSET_DATE="$V1_SUNSET_DATE" node - <<'NODE' > "$RELEASE_NOTES"
 const release = require('./website/version.json');
 console.log(`落笔 Nextype ${release.version}`);
 console.log('');
 console.log(release.releaseNotes || '');
 console.log('');
-console.log('升级说明：2.0 为协议强切版本，四端均需升级，升级后需要重新配对。');
+console.log(`升级说明：2.0 与 1.x 不互通，电脑端和手机端都要升级到 2.0，升级后需要重新配对。1.x 可继续使用到 ${process.env.V1_SUNSET_DATE}，之后旧中继下线，1.x 将无法连接。`);
 NODE
 
 echo "🏷️  版本：$VERSION"
 echo "📦 macOS：$(basename "$MAC_RELEASE")"
-echo "📦 Windows：$(basename "$WINDOWS_RELEASE")"
 echo "📦 Android：$(basename "$ANDROID_RELEASE")"
-echo "📱 iOS：App Store IPA 已验证（不上传 GitHub Release）"
 
 if [ "$CHECK_ONLY" = "true" ]; then
-    echo "✅ 四端发布产物校验通过；未创建或修改 GitHub Release"
+    echo "✅ 发布产物校验通过；未创建或修改 GitHub Release"
     exit 0
 fi
 
@@ -367,9 +326,7 @@ fi
 
 CREATE_STATUS=0
 gh release create "$TAG" \
-    "$MAC_RELEASE" "$WINDOWS_RELEASE" \
-    "$WINDOWS_ATTESTATION_RELEASE" "$WINDOWS_ATTESTATION_SIGNATURE_RELEASE" \
-    "$ANDROID_RELEASE" \
+    "$MAC_RELEASE" "$ANDROID_RELEASE" \
     "$TMP_ROOT/SHA256SUMS" "$ROLLBACK_MANIFEST" \
     --repo "$REPO" \
     --target "$RELEASE_COMMIT" \
@@ -436,4 +393,4 @@ if [ "$PUBLISH_STATUS" -ne 0 ] || [ "$ACTUAL_LATEST" != "$TAG" ] \
     fi
     exit 1
 fi
-echo "✅ 四端产物已发布，并将 $TAG 切换为 latest"
+echo "✅ macOS 与 Android 产物已发布，并将 $TAG 切换为 latest"

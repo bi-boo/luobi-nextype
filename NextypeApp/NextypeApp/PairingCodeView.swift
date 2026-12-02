@@ -66,7 +66,7 @@ struct PairingCodeView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    HelpText(number: "1", text: "在电脑上打开「落笔 Nextype」")
+                    HelpText(number: "1", text: "在电脑上打开「落笔 Nextype」（需 2.0 或更高版本）")
                     HelpText(number: "2", text: "点击菜单栏图标 → 配对手机")
                     HelpText(number: "3", text: "输入电脑上显示的 6 位配对码")
                 }

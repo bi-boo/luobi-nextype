@@ -43,6 +43,29 @@ where
 mod tests {
     use super::TrustedDevice;
 
+    #[derive(serde::Deserialize)]
+    struct RelayUrlOnly {
+        #[serde(
+            default = "super::default_relay_server_url",
+            deserialize_with = "super::deserialize_relay_server_url"
+        )]
+        url: String,
+    }
+
+    #[test]
+    fn official_v1_relay_url_is_migrated_to_v2_and_custom_urls_are_kept() {
+        let migrated: RelayUrlOnly =
+            serde_json::from_str(r#"{"url":"wss://nextypeapi.yuanfengai.cn:8443"}"#).unwrap();
+        assert_eq!(migrated.url, "wss://nextypeapi.yuanfengai.cn:8444");
+
+        let custom: RelayUrlOnly =
+            serde_json::from_str(r#"{"url":"wss://relay.example.test:8443"}"#).unwrap();
+        assert_eq!(custom.url, "wss://relay.example.test:8443");
+
+        let missing: RelayUrlOnly = serde_json::from_str("{}").unwrap();
+        assert_eq!(missing.url, "wss://nextypeapi.yuanfengai.cn:8444");
+    }
+
     #[test]
     fn legacy_key_can_be_migrated_but_is_never_serialized_again() {
         let json = r#"{
@@ -113,7 +136,10 @@ pub struct AppConfig {
     // 远程连接配置
     #[serde(default = "default_true")]
     pub enable_remote_connection: bool,
-    #[serde(default = "default_relay_server_url")]
+    #[serde(
+        default = "default_relay_server_url",
+        deserialize_with = "deserialize_relay_server_url"
+    )]
     pub relay_server_url: String,
 
     // 设备信息
@@ -174,8 +200,26 @@ fn default_btn2_text() -> String {
     "发送".to_string()
 }
 
+/// 协议 v2 官方中继地址。
+const DEFAULT_RELAY_SERVER_URL: &str = "wss://nextypeapi.yuanfengai.cn:8444";
+/// 1.x 官方中继地址。过渡期内旧中继仍在该端口运行，但只支持旧协议。
+const LEGACY_V1_RELAY_SERVER_URL: &str = "wss://nextypeapi.yuanfengai.cn:8443";
+
 fn default_relay_server_url() -> String {
-    "wss://nextypeapi.yuanfengai.cn:8443".to_string()
+    DEFAULT_RELAY_SERVER_URL.to_string()
+}
+
+/// 1.x 把官方中继地址写进了本地配置；升级后必须改连 v2 中继，自建中继地址保持不变。
+fn deserialize_relay_server_url<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let url = String::deserialize(deserializer)?;
+    if url == LEGACY_V1_RELAY_SERVER_URL {
+        Ok(DEFAULT_RELAY_SERVER_URL.to_string())
+    } else {
+        Ok(url)
+    }
 }
 
 fn default_auto_insert_delay() -> u64 {
@@ -242,7 +286,7 @@ impl Default for AppConfig {
             show_menu_bar_icon: true,
             auto_launch: false,
             enable_remote_connection: true,
-            relay_server_url: "wss://nextypeapi.yuanfengai.cn:8443".to_string(),
+            relay_server_url: default_relay_server_url(),
             device_id: generate_device_id(),
             device_name: default_device_name(),
             trusted_devices: Vec::new(),

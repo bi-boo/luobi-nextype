@@ -15,8 +15,8 @@ const CONFIG = {
     host: process.env.NEXTYPE_SERVER_IP,
     user: process.env.NEXTYPE_SERVER_USER || 'ubuntu',
     keyPath: process.env.NEXTYPE_SSH_KEY,
-    remotePath: '/home/ubuntu/relay-server/trust_relationships_v2.json',
-    pm2Name: 'nextype-relay'
+    remotePath: '/home/ubuntu/relay-server-v2/trust_relationships_v2.json',
+    pm2Name: 'nextype-relay-v2'
 };
 
 const remoteClient = createRemoteClient(CONFIG);

@@ -224,9 +224,6 @@ else
 fi
 `);
     await writeExecutable(path.join(binDir, 'node'), `#!/bin/sh
-if [ "$1" = "$PROJECT_ROOT/scripts/sync-app-store-link.js" ] && [ "$2" = 'require-configured' ]; then
-  exit 0
-fi
 exec "$REAL_NODE" "$@"
 `);
 

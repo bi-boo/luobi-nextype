@@ -505,7 +505,8 @@ class RelayProtocol {
         const record = this.pairingCodes.get(message.code);
         if (!record || record.expiresAt <= this.now()) {
             if (record) this.pairingCodes.delete(message.code);
-            this.sendError(session.ws, 'PAIRING_FAILED', '配对码无效或已过期');
+            // 仍在 1.x 的电脑端连的是旧中继，它的配对码在这里查不到，所以提示里带上升级指引。
+            this.sendError(session.ws, 'PAIRING_FAILED', '配对码无效或已过期。请确认电脑端已升级到 2.0 或更高版本');
             return;
         }
         const target = this.getPrimarySession(record.principalId);

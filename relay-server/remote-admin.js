@@ -5,8 +5,8 @@ const { spawnSync } = require('node:child_process');
 const { validateDatabase } = require('./trust-store');
 
 const ADMIN_COMMANDS = Object.freeze({
-    logs: 'pm2 logs nextype-relay --lines 20 --nostream',
-    restart: 'pm2 restart nextype-relay'
+    logs: 'pm2 logs nextype-relay-v2 --lines 20 --nostream',
+    restart: 'pm2 restart nextype-relay-v2'
 });
 
 function normalizeConfig(config = {}) {
@@ -16,7 +16,7 @@ function normalizeConfig(config = {}) {
         user: config.user,
         keyPath: config.keyPath,
         remotePath: config.remotePath,
-        pm2Name: config.pm2Name || 'nextype-relay'
+        pm2Name: config.pm2Name || 'nextype-relay-v2'
     };
 
     if (

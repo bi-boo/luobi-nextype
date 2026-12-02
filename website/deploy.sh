@@ -47,7 +47,7 @@ done
 
 
 "$PROJECT_ROOT/scripts/release-source-guard.sh"
-node "$PROJECT_ROOT/scripts/sync-app-store-link.js" require-configured
+node "$PROJECT_ROOT/scripts/sync-app-store-link.js" check
 
 EXPECTED_VERSION="$(node -p "require(process.argv[1]).version" "$SCRIPT_DIR/version.json")"
 EXPECTED_MIN_VERSION="$(node -p "require(process.argv[1]).minVersion" "$SCRIPT_DIR/version.json")"

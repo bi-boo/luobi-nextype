@@ -337,7 +337,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="打开电脑端的 落笔 Nextype"
+                            android:text="打开电脑端的 落笔 Nextype（需 2.0 或更高版本）"
                             android:textSize="14sp"
                             android:textColor="@color/text_secondary"
                             android:layout_marginStart="12dp" />

@@ -69,7 +69,9 @@ npm ci
 npm start
 ```
 
-服务默认在 `0.0.0.0:8443` 启动 HTTPS/WSS，需要有效证书文件。低于 Node.js 22 时启动会直接失败。启动后可通过 `GET /healthz` 检查应用和存储层状态；响应包含实际运行进程的 `nodeVersion` 和 `nodeMajor`，便于发现 PM2 与 SSH PATH 不一致。持久性无法确认时返回 HTTP 503 和 `status: "fatal"`。
+服务默认在 `0.0.0.0:8444` 启动 HTTPS/WSS，需要有效证书文件。低于 Node.js 22 时启动会直接失败。启动后可通过 `GET /healthz` 检查应用和存储层状态；响应包含实际运行进程的 `nodeVersion` 和 `nodeMajor`，便于发现 PM2 与 SSH PATH 不一致。持久性无法确认时返回 HTTP 503 和 `status: "fatal"`。
+
+官方中继的 v2 服务与 1.x 服务并行运行：v2 部署在独立目录 `/home/ubuntu/relay-server-v2`、PM2 进程 `nextype-relay-v2`、端口 8444；1.x 服务留在 8443，过渡期结束后下线。首次部署前需要在该目录准备 `ssl/` 证书，步骤见 [2.0 发布手册](../docs/2.0-release-runbook.md)。
 
 生产部署只允许从已同步的干净 `main` 提交执行：
 
@@ -97,7 +99,7 @@ scp -r relay-server/ user@your-server:/path/to/
 ssh user@your-server
 cd /path/to/relay-server
 npm ci --omit=dev
-pm2 start server.js --name nextype-relay
+pm2 start server.js --name nextype-relay-v2
 ```
 
 ### 3. 配置客户端
@@ -115,7 +117,11 @@ pm2 start server.js --name nextype-relay
 | `NEXTYPE_SERVER_USER` | IP 模式的 SSH 用户名 | ubuntu |
 | `NEXTYPE_SSH_KEY` | IP 模式的 SSH 密钥路径 | 无（IP 模式必须设置） |
 | `NEXTYPE_RELAY_TLS_SERVER_NAME` | 部署健康检查校验的 TLS 域名 | `nextypeapi.yuanfengai.cn` |
-| `PORT` | 监听端口 | 8443 |
+| `NEXTYPE_RELAY_REMOTE_DIR` | 远程部署目录 | `/home/ubuntu/relay-server-v2` |
+| `NEXTYPE_RELAY_PM2_NAME` | PM2 进程名 | `nextype-relay-v2` |
+| `NEXTYPE_RELAY_NODE_BIN_DIR` | 远程并排安装的 Node 22 的 bin 目录；系统 Node 已满足要求时留空 | 无 |
+| `NEXTYPE_RELAY_HEALTH_PORT` | 部署时传给进程的监听端口，也是健康检查端口 | 8444 |
+| `PORT` | 监听端口 | 8444 |
 | `HOST` | 监听地址 | 0.0.0.0 |
 | `SSL_CERT_PATH` | TLS 证书链路径 | `ssl/fullchain.pem` |
 | `SSL_KEY_PATH` | TLS 私钥路径 | `ssl/privkey.pem` |

@@ -40,11 +40,11 @@ function renderAppStoreBlock(appStoreUrl) {
             '              </a>'
         ]
         : [
-            '              <span class="dl-btn dl-disabled" data-nextype-app-store="pending" role="status" aria-disabled="true">',
+            '              <a href="https://github.com/bi-boo/luobi-nextype/tree/main/NextypeApp" class="dl-btn" data-nextype-app-store="pending">',
             `                ${APPLE_ICON}`,
             '                <span class="dl-platform">iPhone</span>',
-            '                <span class="dl-sub">App Store 链接待配置</span>',
-            '              </span>'
+            '                <span class="dl-sub">源码自行构建</span>',
+            '              </a>'
         ];
     return `${START_MARKER}\n${content.join('\n')}\n              ${END_MARKER}`;
 }
@@ -65,16 +65,13 @@ function sync(command = 'check') {
     const expected = replaceBlock(current, renderAppStoreBlock(appStoreUrl));
     if (command === 'sync') {
         fs.writeFileSync(INDEX_PATH, expected, 'utf8');
-        console.log(appStoreUrl ? '✅ 已生成 App Store 下载入口' : '✅ 已生成「App Store 链接待配置」状态');
+        console.log(appStoreUrl ? '✅ 已生成 App Store 下载入口' : '✅ 已生成 iOS 源码构建入口');
         return;
     }
-    if (!['check', 'require-configured'].includes(command)) {
-        throw new Error('用法: node scripts/sync-app-store-link.js [check|require-configured|sync]');
+    if (command !== 'check') {
+        throw new Error('用法: node scripts/sync-app-store-link.js [check|sync]');
     }
     if (current !== expected) throw new Error('官网 iOS 入口与 website/app-store.json 不一致，请执行 sync');
-    if (command === 'require-configured' && !appStoreUrl) {
-        throw new Error('正式发布前必须在 website/app-store.json 配置真实 App Store 链接并执行 sync');
-    }
     console.log('✅ 官网 iOS 入口与 App Store 配置一致');
 }
 

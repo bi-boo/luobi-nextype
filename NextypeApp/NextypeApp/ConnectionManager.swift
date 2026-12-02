@@ -32,9 +32,9 @@ class ConnectionManager: NSObject, ObservableObject {
     // MARK: - 配置
 
     #if targetEnvironment(simulator)
-    private let serverUrl = "ws://localhost:8443"
+    private let serverUrl = "ws://localhost:8444"
     #else
-    private let serverUrl = "wss://nextypeapi.yuanfengai.cn:8443"
+    private let serverUrl = "wss://nextypeapi.yuanfengai.cn:8444"
     #endif
     private var deviceId = ""
     private let deviceName: String

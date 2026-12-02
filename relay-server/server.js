@@ -9,7 +9,7 @@ const WebSocket = require('ws');
 const { RelayProtocol } = require('./protocol');
 const { TrustStore } = require('./trust-store');
 
-const DEFAULT_PORT = 8443;
+const DEFAULT_PORT = 8444;
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const SESSION_TIMEOUT_MS = HEARTBEAT_INTERVAL_MS * 4;
 const BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000;

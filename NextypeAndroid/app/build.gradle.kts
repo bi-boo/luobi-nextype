@@ -62,7 +62,7 @@ android {
         versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "RELAY_URL", "\"wss://nextypeapi.yuanfengai.cn:8443\"")
+        buildConfigField("String", "RELAY_URL", "\"wss://nextypeapi.yuanfengai.cn:8444\"")
         manifestPlaceholders["sourceCommit"] = sourceCommit
     }
 

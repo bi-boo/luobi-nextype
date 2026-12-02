@@ -82,10 +82,6 @@ async function createReleaseFixture(t) {
     );
 
     await fsp.writeFile(path.join(binDir, 'node'), `#!/bin/sh
-if [ "$1" = "scripts/sync-app-store-link.js" ] && [ "$2" = "require-configured" ]; then
-  printf '%s\n' 'fixture App Store config OK'
-  exit 0
-fi
 exec "$REAL_NODE" "$@"
 `, { mode: 0o755 });
 
@@ -297,19 +293,13 @@ function runRelease(fixture, extraEnv = {}) {
             TAG_LOOKUP_MARKER: fixture.tagLookupMarker,
             NEXTYPE_REPO: 'example/nextype',
             NEXTYPE_MAC_DMG: fixture.macDmg,
-            NEXTYPE_WINDOWS_INSTALLER: fixture.windowsInstaller,
-            NEXTYPE_WINDOWS_ATTESTATION: fixture.windowsAttestation,
-            NEXTYPE_WINDOWS_ATTESTATION_SIGNATURE: fixture.windowsAttestationSignature,
-            NEXTYPE_WINDOWS_ATTESTATION_PUBLIC_KEY: fixture.windowsAttestationPublicKey,
-            NEXTYPE_WINDOWS_ATTESTATION_PUBLIC_KEY_SHA256: fixture.windowsAttestationPublicKeySha256,
             NEXTYPE_ANDROID_APK: fixture.androidApk,
-            NEXTYPE_IOS_IPA: fixture.iosIpa,
             NEXTYPE_AAPT: path.join(fixture.binDir, 'aapt'),
             NEXTYPE_APKSIGNER: path.join(fixture.binDir, 'apksigner'),
             NEXTYPE_APPLE_TEAM_ID: 'TEAMID1234',
             NEXTYPE_ANDROID_CERT_SHA256: 'b'.repeat(64),
-            NEXTYPE_WINDOWS_CERT_THUMBPRINT: 'A'.repeat(40),
             NEXTYPE_RELEASE_COMMIT: fixture.sourceCommit,
+            NEXTYPE_V1_SUNSET_DATE: '2027-01-15',
             FAKE_MAC_PLIST: fixture.macPlist,
             TMPDIR: fixture.root,
             ...extraEnv
@@ -340,7 +330,7 @@ test('release check validates every artifact without touching GitHub', async (t)
     const result = runRelease(fixture, { NEXTYPE_RELEASE_CHECK_ONLY: 'true' });
 
     assert.equal(result.status, 0, result.stderr || result.stdout);
-    assert.match(result.stdout, /四端发布产物校验通过/);
+    assert.match(result.stdout, /发布产物校验通过/);
     assert.equal(fs.existsSync(fixture.ghLog), false);
 });
 
@@ -491,16 +481,6 @@ test('release rejects an APK signed only with the legacy v1 scheme', async (t) =
     assert.equal(fs.existsSync(fixture.ghLog), false);
 });
 
-test('release requires independently verified Windows signing evidence', async (t) => {
-    const fixture = await createReleaseFixture(t);
-    await fsp.unlink(fixture.windowsAttestation);
-    const result = runRelease(fixture, { NEXTYPE_RELEASE_CHECK_ONLY: 'true' });
-
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /Windows 原生签名校验凭据/);
-    assert.equal(fs.existsSync(fixture.ghLog), false);
-});
-
 test('release rejects artifacts signed by an unexpected publisher', async (t) => {
     const fixture = await createReleaseFixture(t);
     const androidResult = runRelease(fixture, {
@@ -516,13 +496,6 @@ test('release rejects artifacts signed by an unexpected publisher', async (t) =>
     });
     assert.notEqual(appleResult.status, 0);
     assert.match(appleResult.stderr, /macOS Team ID/);
-
-    const windowsResult = runRelease(fixture, {
-        NEXTYPE_WINDOWS_CERT_THUMBPRINT: 'C'.repeat(40),
-        NEXTYPE_RELEASE_CHECK_ONLY: 'true'
-    });
-    assert.notEqual(windowsResult.status, 0);
-    assert.match(windowsResult.stderr, /Windows attestation mismatch for signerThumbprint/);
 });
 
 test('Windows signing verifier works with Windows PowerShell 5.1 output encoding', () => {
@@ -740,7 +713,7 @@ test('website deployment uses release staging, atomic activation, health check, 
     assert.equal(spawnSync('bash', ['-n', scriptPath]).status, 0);
 });
 
-test('website exposes 2.0 downloads and safely blocks iOS until App Store is configured', () => {
+test('website offers Mac and Android downloads and points Windows and iOS to source builds', () => {
     const html = fs.readFileSync(path.join(PROJECT_ROOT, 'website', 'index.html'), 'utf8');
     const release = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'website', 'version.json'), 'utf8'));
     const appStore = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'website', 'app-store.json'), 'utf8'));
@@ -750,7 +723,8 @@ test('website exposes 2.0 downloads and safely blocks iOS until App Store is con
     }
     assert.doesNotMatch(html, /敬请期待/);
     assert.match(html, /data-nextype-app-store="pending"/);
-    assert.match(html, /App Store 链接待配置/);
+    assert.match(html, /href="https:\/\/github\.com\/bi-boo\/luobi-nextype\/tree\/main\/NextypeApp"/);
+    assert.match(html, /href="https:\/\/github\.com\/bi-boo\/luobi-nextype\/tree\/main\/NextypeWindows"/);
     assert.equal(appStore.appStoreUrl, '');
     assert.equal(release.version, '2.0.0');
     assert.equal(release.minVersion, '2.0.0');

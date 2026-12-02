@@ -138,7 +138,7 @@ test('官网 iOS 入口只接受 App Store 官方链接', () => {
         validateAppStoreUrl('https://apps.apple.com/cn/app/nextype/id1234567890'),
         /^https:\/\/apps\.apple\.com\//
     );
-    assert.match(renderAppStoreBlock(''), /App Store 链接待配置/);
-    assert.doesNotMatch(renderAppStoreBlock(''), /href=/);
-    assert.throws(() => sync('require-configured'), /正式发布前必须/);
+    assert.match(renderAppStoreBlock(''), /源码自行构建/);
+    assert.match(renderAppStoreBlock(''), /href="https:\/\/github\.com\/bi-boo\/luobi-nextype\/tree\/main\/NextypeApp"/);
+    assert.throws(() => sync('require-configured'), /用法/);
 });

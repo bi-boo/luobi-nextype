@@ -26,7 +26,7 @@ node ../scripts/sync-app-store-link.js sync
 node ../scripts/sync-app-store-link.js check
 ```
 
-`appStoreUrl` 留空时，首页明确显示「App Store 链接待配置」，不会生成 GitHub IPA 下载入口。
+`appStoreUrl` 留空时，首页的 iPhone 入口指向 GitHub 上的 `NextypeApp/` 源码目录，显示「源码自行构建」，不会生成 IPA 下载入口。Windows 入口同样指向 `NextypeWindows/` 源码目录。
 
 ## 部署
 
