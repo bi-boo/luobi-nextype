@@ -25,7 +25,7 @@ done
 
 RELEASE_STATE="$(gh release view "$TAG" --repo "$REPO" --json isDraft,assets \
     --jq '"\(.isDraft)\t\([.assets[].name] | join(","))"')" || {
-    echo "❌ 找不到 Release $TAG，请先运行 release.sh 发布" >&2
+    echo "❌ 找不到 Release ${TAG}，请先运行 release.sh 发布" >&2
     exit 1
 }
 if [ "${RELEASE_STATE%%$'\t'*}" != "false" ]; then
@@ -34,7 +34,7 @@ if [ "${RELEASE_STATE%%$'\t'*}" != "false" ]; then
 fi
 ASSET_NAMES=",${RELEASE_STATE#*$'\t'},"
 if [[ "$ASSET_NAMES" == *",$ASSET,"* ]]; then
-    echo "❌ Release $TAG 已经有 $ASSET，拒绝覆盖" >&2
+    echo "❌ Release ${TAG} 已经有 ${ASSET}，拒绝覆盖" >&2
     exit 1
 fi
 if [[ "$ASSET_NAMES" != *",SHA256SUMS,"* ]]; then
@@ -70,7 +70,7 @@ if [[ ! "$RUN_ID" =~ ^[0-9]+$ ]]; then
     exit 1
 fi
 
-echo "⏳ 等待构建完成（运行编号 $RUN_ID，通常 10 到 15 分钟）"
+echo "⏳ 等待构建完成（运行编号 ${RUN_ID}，通常 10 到 15 分钟）"
 if ! gh run watch "$RUN_ID" --repo "$REPO" --exit-status --interval 30 >/dev/null; then
     echo "❌ Windows 构建失败：https://github.com/$REPO/actions/runs/$RUN_ID" >&2
     exit 1
@@ -108,5 +108,5 @@ gh release upload "$TAG" "$WORK_DIR/upload/$ASSET" --repo "$REPO"
 printf '%s  %s\n' "$ACTUAL_HASH" "$ASSET" >> "$WORK_DIR/sums/SHA256SUMS"
 gh release upload "$TAG" "$WORK_DIR/sums/SHA256SUMS" --repo "$REPO" --clobber
 
-echo "✅ $ASSET 已补传到 $TAG，SHA-256: $ACTUAL_HASH"
+echo "✅ ${ASSET} 已补传到 ${TAG}，SHA-256: ${ACTUAL_HASH}"
 echo "⚠️  这个安装包没有代码签名，也没有在 Windows 真机上验证过。"

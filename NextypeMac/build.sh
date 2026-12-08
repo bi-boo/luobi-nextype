@@ -72,7 +72,7 @@ if [ -n "${APPLE_ID:-}" ] && [ -n "${APP_SPECIFIC_PASSWORD:-}" ]; then
 else
     # 构建前先确认凭据可用，避免构建完才发现无法公证
     if ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
-        echo "❌ 钥匙串配置「$NOTARY_PROFILE」不可用，无法公证。请先保存公证凭据，见 NextypeMac/README.md" >&2
+        echo "❌ 钥匙串配置「${NOTARY_PROFILE}」不可用，无法公证。请先保存公证凭据，见 NextypeMac/README.md" >&2
         exit 1
     fi
     NOTARY_AUTH=(--keychain-profile "$NOTARY_PROFILE")
