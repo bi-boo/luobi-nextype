@@ -960,6 +960,11 @@ class ConnectionManager: NSObject, ObservableObject {
                 guard let commandType = command["type"] as? String else { return }
                 if let replyTo = RelayCrypto.finalAckReplyTo(command) {
                     finishDelivery(messageId: replyTo, result: .success(()))
+                } else if commandType == "delivery_failed", let replyTo = command["replyTo"] as? String {
+                    let failure: ConnectionManagerError = (command["code"] as? String) == "ACCESSIBILITY_DENIED"
+                        ? .desktopAccessibilityDenied
+                        : .desktopPasteFailed
+                    finishDelivery(messageId: replyTo, result: .failure(failure))
                 } else if (commandType == "remote_command" || commandType == "command"),
                    let action = command["action"] as? String {
                     onRemoteCommand?(action, command)
@@ -1338,6 +1343,8 @@ private enum ConnectionManagerError: LocalizedError {
     case serializationFailed
     case repairRequired
     case deliveryTimedOut
+    case desktopAccessibilityDenied
+    case desktopPasteFailed
     case unpairTimedOut
     case operationInProgress
     case pairingTimedOut
@@ -1361,6 +1368,10 @@ private enum ConnectionManagerError: LocalizedError {
             return "目标设备需要使用新版客户端重新配对"
         case .deliveryTimedOut:
             return "电脑端未在限时内确认收到"
+        case .desktopAccessibilityDenied:
+            return "电脑端未开启辅助功能权限"
+        case .desktopPasteFailed:
+            return "电脑端粘贴失败"
         case .unpairTimedOut:
             return "解除配对请求超时"
         case .operationInProgress:

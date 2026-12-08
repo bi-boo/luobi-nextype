@@ -13,7 +13,10 @@ struct MainInputView: View {
     @EnvironmentObject var connectionManager: ConnectionManager
     @ObservedObject private var screenDimManager = ScreenDimManager.shared
 
-    @State private var inputText: String = ""
+    // 草稿随输入写入本地，App 被系统终止后仍能恢复
+    @AppStorage("inputDraft") private var inputText: String = ""
+    // 连接未就绪时用户点了发送：连上后自动发出，超时则提示失败
+    @State private var pendingSend: PendingSend?
 
     enum ActiveSheet: Identifiable {
         case settings
@@ -182,7 +185,7 @@ struct MainInputView: View {
                     let wasSlideUp = isSlideUp
                     isSlideUp = value.translation.height < threshold
 
-                    if !lastContent.isEmpty {
+                    if !lastContent.isEmpty && !hasContent {
                         showPopup.wrappedValue = isSlideUp
                         if isSlideUp && !wasSlideUp {
                             previewText = lastContent
@@ -193,7 +196,7 @@ struct MainInputView: View {
                     }
                 }
                 .onEnded { _ in
-                    if isSlideUp && !lastContent.isEmpty {
+                    if isSlideUp && !lastContent.isEmpty && !hasContent {
                         onSwipe()
                         showFirstTimeSwipeHint()
                     } else if activeButton == buttonId {
@@ -357,6 +360,10 @@ struct MainInputView: View {
                     // 多台配对设备时触发自动切换（每次前台仅执行一次）
                     if pairedMacManager.pairedMacs.count > 1, !hasAutoSwitchedThisResume {
                         connectionManager.discoverOnlineDevices()
+                    }
+                    if let pending = pendingSend {
+                        pendingSend = nil
+                        sendMessage(action: pending.action, copyToClipboard: pending.copyToClipboard)
                     }
                 }
             }
@@ -531,7 +538,11 @@ struct MainInputView: View {
     }
 
     private func sendMessage(action: String, copyToClipboard: Bool) {
-        guard let device = currentDevice, !isSending else { return }
+        guard let device = currentDevice, !isSending, pendingSend == nil else { return }
+        guard connectionManager.isConnected else {
+            queueUntilConnected(action: action, copyToClipboard: copyToClipboard)
+            return
+        }
         let content = inputText
 
         // 每次发送前取最新密钥，避免重新配对后 currentDevice 仍引用旧值。
@@ -562,6 +573,17 @@ struct MainInputView: View {
             case .failure(let error):
                 connectionManager.lastSendError = "发送失败：\(error.localizedDescription)，内容已保留"
             }
+        }
+    }
+
+    private func queueUntilConnected(action: String, copyToClipboard: Bool) {
+        let pending = PendingSend(action: action, copyToClipboard: copyToClipboard)
+        pendingSend = pending
+        connectionManager.checkAndReconnect()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+            guard pendingSend == pending else { return }
+            pendingSend = nil
+            connectionManager.lastSendError = "发送失败：未能连接，内容已保留"
         }
     }
 
@@ -675,4 +697,10 @@ struct MainInputView: View {
     MainInputView()
         .environmentObject(PairedMacManager())
         .environmentObject(ConnectionManager.shared)
+}
+
+private struct PendingSend: Equatable {
+    let id = UUID()
+    let action: String
+    let copyToClipboard: Bool
 }
