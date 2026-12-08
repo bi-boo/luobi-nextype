@@ -7,6 +7,9 @@
 # 核对构建所用的源码提交与安装包哈希 → 上传到 Release → 把哈希追加进 SHA256SUMS。
 # 这是远程变更：会触发一次 CI 构建，并修改该 Release 的附件。
 # 任何一步核对不通过都不会上传；已经有同名安装包时拒绝执行。
+#
+# 构建已经触发过、只是脚本中途断了时，用环境变量接管那次构建，不重复触发：
+#   NEXTYPE_WINDOWS_RUN_ID=<运行编号> bash scripts/release-windows.sh v2.0.1
 set -euo pipefail
 
 TAG="${1:-}"
@@ -53,20 +56,39 @@ fi
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-echo "🏗️  触发 Windows 安装包构建：$TAG ($TAG_COMMIT)"
-TRIGGER_OUTPUT="$(gh workflow run "$WORKFLOW" --repo "$REPO" -f "ref=$TAG" 2>&1)"
-RUN_ID="$(printf '%s\n' "$TRIGGER_OUTPUT" | sed -nE 's#.*/actions/runs/([0-9]+).*#\1#p' | head -1)"
-if [ -z "$RUN_ID" ]; then
-    # 旧版 gh 不返回运行编号：等它出现在列表里，取最新的一次手动触发
-    for _ in $(seq 1 10); do
-        sleep "${NEXTYPE_RUN_LOOKUP_INTERVAL:-3}"
-        RUN_ID="$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --event workflow_dispatch \
-            --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
-        [ -n "$RUN_ID" ] && break
-    done
+RUN_ID="${NEXTYPE_WINDOWS_RUN_ID:-}"
+if [ -n "$RUN_ID" ]; then
+    echo "🔗 接管已有的构建：运行编号 ${RUN_ID}"
+else
+    echo "🏗️  触发 Windows 安装包构建：$TAG ($TAG_COMMIT)"
+    TRIGGER_OUTPUT="$(gh workflow run "$WORKFLOW" --repo "$REPO" -f "ref=$TAG" 2>&1)"
+    RUN_ID="$(printf '%s\n' "$TRIGGER_OUTPUT" | sed -nE 's#.*/actions/runs/([0-9]+).*#\1#p' | head -1)"
+    if [ -z "$RUN_ID" ]; then
+        # 旧版 gh 不返回运行编号：等它出现在列表里，取最新的一次手动触发
+        for _ in $(seq 1 10); do
+            sleep "${NEXTYPE_RUN_LOOKUP_INTERVAL:-3}"
+            RUN_ID="$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --event workflow_dispatch \
+                --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+            [ -n "$RUN_ID" ] && break
+        done
+    fi
 fi
 if [[ ! "$RUN_ID" =~ ^[0-9]+$ ]]; then
     echo "❌ 没有找到刚触发的构建，请到 GitHub Actions 页面确认" >&2
+    exit 1
+fi
+
+# 刚触发的运行要过几秒才能查询到；查询不到时立刻去等待会被当成构建失败
+RUN_VISIBLE=false
+for _ in $(seq 1 20); do
+    if gh run view "$RUN_ID" --repo "$REPO" --json status >/dev/null 2>&1; then
+        RUN_VISIBLE=true
+        break
+    fi
+    sleep "${NEXTYPE_RUN_LOOKUP_INTERVAL:-3}"
+done
+if [ "$RUN_VISIBLE" != "true" ]; then
+    echo "❌ 查询不到运行编号 ${RUN_ID}，请到 GitHub Actions 页面确认" >&2
     exit 1
 fi
 

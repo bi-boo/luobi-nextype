@@ -47,6 +47,13 @@ case "$1 $2" in
   "run list")
     printf '%s\\n' '4343'
     ;;
+  "run view")
+    # 模拟 GitHub 刚触发的运行要过一会儿才能查询到
+    count=$(cat "$GH_VIEW_COUNT" 2>/dev/null || printf 0)
+    count=$((count + 1))
+    printf '%s' "$count" > "$GH_VIEW_COUNT"
+    if [ "$count" -le "\${GH_RUN_INVISIBLE_TIMES:-0}" ]; then exit 1; fi
+    ;;
   "run watch")
     exit "\${GH_BUILD_STATUS:-0}"
     ;;
@@ -89,6 +96,7 @@ function run(current, env = {}, args = [TAG]) {
             NEXTYPE_RUN_LOOKUP_INTERVAL: '0',
             GH_LOG: current.log,
             GH_UPLOADS: current.uploads,
+            GH_VIEW_COUNT: path.join(current.uploads, '..', 'view-count'),
             ...env
         }
     });
@@ -121,6 +129,34 @@ test('旧版 gh 不返回运行编号时，从运行列表里取', async (t) => 
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const commands = (await fsp.readFile(current.log, 'utf8')).trim().split('\n');
     assert.ok(commands.some((line) => line.startsWith('run watch 4343 ')));
+});
+
+test('刚触发的运行暂时查询不到时先等它出现，不当成构建失败', async (t) => {
+    const current = await fixture(t);
+    const result = run(current, { GH_RUN_INVISIBLE_TIMES: '3' });
+
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.deepEqual(await uploaded(current), [ASSET, 'SHA256SUMS']);
+});
+
+test('运行一直查询不到：不等待、不上传', async (t) => {
+    const current = await fixture(t);
+    const result = run(current, { GH_RUN_INVISIBLE_TIMES: '999' });
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /查询不到运行编号/);
+    assert.deepEqual(await uploaded(current), []);
+});
+
+test('接管已有的构建时不重复触发', async (t) => {
+    const current = await fixture(t);
+    const result = run(current, { NEXTYPE_WINDOWS_RUN_ID: '5151' });
+
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const commands = (await fsp.readFile(current.log, 'utf8')).trim().split('\n');
+    assert.equal(commands.some((line) => line.startsWith('workflow run')), false);
+    assert.ok(commands.some((line) => line.startsWith('run watch 5151 ')));
+    assert.deepEqual(await uploaded(current), [ASSET, 'SHA256SUMS']);
 });
 
 test('安装包不是从该 tag 的提交构建的：拒绝上传', async (t) => {
