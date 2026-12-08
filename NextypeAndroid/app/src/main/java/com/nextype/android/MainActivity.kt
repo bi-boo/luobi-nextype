@@ -48,6 +48,19 @@ class MainActivity : AppCompatActivity() {
     private val deliveryTimeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val deliveryTimeouts = mutableMapOf<String, Runnable>()
     @Volatile private var terminalConnectionError: String? = null
+
+    // 连接未就绪时用户点了发送：连上后自动发出，超时则提示失败
+    private data class PendingSend(val content: String, val pressEnter: Boolean, val isResend: Boolean)
+    private var pendingSend: PendingSend? = null
+    private val pendingSendTimeout = Runnable {
+        if (pendingSend != null) {
+            pendingSend = null
+            android.widget.Toast.makeText(this, "未能连接，内容已保留", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // 当前在线的已配对电脑，来自中继的 server_list / server_online / server_offline
+    private val onlineServerIds: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
     private var pendingPairingReconciliationAttempt = 0
 
     // 配置 OkHttpClient 启用心跳检测，每30秒发送ping
@@ -58,9 +71,6 @@ class MainActivity : AppCompatActivity() {
 
     // 在线设备查询回调
     private var onlineDevicesCallback: ((List<OnlineDeviceInfo>) -> Unit)? = null
-
-    // 服务器上下线回调 (deviceId, deviceName, isOnline)
-    private var serverStatusCallback: ((String, String, Boolean) -> Unit)? = null
 
     private var deviceName: String? = null
     private lateinit var deviceManager: PairedDeviceManager
@@ -121,8 +131,13 @@ class MainActivity : AppCompatActivity() {
     private var accessibilityHintHandler: android.os.Handler? = null
     private var lastAccessibilityHintTime: Long = 0
     
+    private val draftPrefs by lazy { getSharedPreferences(PREFS_DRAFT, Context.MODE_PRIVATE) }
+
     companion object {
         private const val PREFS_SWIPE_HINT = "SwipeHintPrefs"
+        private const val PREFS_DRAFT = "DraftPrefs"
+        private const val KEY_DRAFT = "draft"
+        private const val PENDING_SEND_TIMEOUT_MS = 10_000L
     }
     
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -218,11 +233,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // 恢复上次未发送的草稿（进程被杀或崩溃后不丢内容）
+        val savedDraft = draftPrefs.getString(KEY_DRAFT, "").orEmpty()
+        if (savedDraft.isNotEmpty() && inputEditText.text.isNullOrEmpty()) {
+            inputEditText.setText(savedDraft)
+            inputEditText.setSelection(savedDraft.length)
+        }
+
         // 监听输入内容变化，如果有内容则隐藏引导文字
         inputEditText.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) {
+                draftPrefs.edit().putString(KEY_DRAFT, s?.toString().orEmpty()).apply()
                 // 💡 内容变化时唤醒屏幕或重置倒计时
                 if (isDimmed) {
                     Log.d("MainActivity", "🔆 内容变化触发唤醒")
@@ -302,14 +325,8 @@ class MainActivity : AppCompatActivity() {
         updateButtonOrder()
         
         // 启动数据传输通道
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            checkOnlineAndAutoSwitch {
-                if (deviceId != null) {
-                    deviceId?.let { connectToRelay(it) }
-                }
-                startConnectionMonitoring()
-            }
-        }, 1000)
+        deviceId?.let { connectToRelay(it) }
+        startConnectionMonitoring()
         
         // 进入页面时默认显示光标并弹出键盘
         inputEditText.requestFocus()
@@ -540,10 +557,14 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
 
-                            // 触发自动切换（如果还未执行）
+                            runOnUiThread { flushPendingSend() }
+
+                            // 触发自动切换（如果还未执行）；它会查询在线电脑，已执行过时单独查询一次
                             if (!hasAutoSwitchedThisResume) {
                                 Log.d("MainActivity", "📡 注册成功，触发自动切换检查")
                                 autoSwitchToActiveDevice()
+                            } else {
+                                webSocket.send(JSONObject().put("type", "discover").toString())
                             }
                         }
                         "relay_accepted" -> {
@@ -694,6 +715,15 @@ class MainActivity : AppCompatActivity() {
                                     } else {
                                         completePendingDelivery(finalAckReplyTo)
                                     }
+                                } else if (innerType == "delivery_failed") {
+                                    val replyTo = dataJson.optString("replyTo", "")
+                                    if (replyTo.isNotBlank()) {
+                                        val reason = when (dataJson.optString("code", "")) {
+                                            "ACCESSIBILITY_DENIED" -> "电脑端未开启辅助功能权限"
+                                            else -> "电脑端粘贴失败"
+                                        }
+                                        failPendingDelivery(replyTo, reason)
+                                    }
                                 } else if (innerType == "command") {
                                     val action = dataJson.getString("action")
                                     Log.d("MainActivity", "🎮 收到 PC 端远程指令: $action")
@@ -724,6 +754,11 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                             Log.d("MainActivity", "📋 收到在线服务器列表: ${onlineDevices.size} 个")
+                            synchronized(onlineServerIds) {
+                                onlineServerIds.clear()
+                                onlineDevices.mapTo(onlineServerIds) { it.deviceId }
+                            }
+                            updateDeviceStatusDisplay()
                             onlineDevicesCallback?.invoke(onlineDevices)
                             onlineDevicesCallback = null
                         }
@@ -738,14 +773,15 @@ class MainActivity : AppCompatActivity() {
                                 deviceManager.updateDeviceName(serverId, serverName)
                             }
 
-                            serverStatusCallback?.invoke(serverId, serverName, true)
-                            runOnUiThread { updateDeviceStatusDisplay() }
+                            if (serverId.isNotEmpty()) onlineServerIds.add(serverId)
+                            updateDeviceStatusDisplay()
                         }
                         "server_offline" -> {
                             // PC 设备下线
                             val serverId = json.optString("serverId")
                             Log.d("MainActivity", "🔴 PC 下线: $serverId")
-                            serverStatusCallback?.invoke(serverId, "", false)
+                            onlineServerIds.remove(serverId)
+                            updateDeviceStatusDisplay()
                         }
                     }
                 } catch (e: Exception) {
@@ -1345,6 +1381,44 @@ class MainActivity : AppCompatActivity() {
         return messageId
     }
 
+    /**
+     * 连接未就绪时暂存这次发送，注册成功后由 flushPendingSend 自动发出。
+     * 返回 false 表示当前状态不适合等待（已连接、无目标设备或认证被终止）。
+     */
+    private fun queueUntilConnected(content: String, pressEnter: Boolean, isResend: Boolean): Boolean {
+        val target = deviceId ?: return false
+        if (isWebSocketConnected || terminalConnectionError != null) return false
+        pendingSend = PendingSend(content, pressEnter, isResend)
+        deliveryTimeoutHandler.removeCallbacks(pendingSendTimeout)
+        deliveryTimeoutHandler.postDelayed(pendingSendTimeout, PENDING_SEND_TIMEOUT_MS)
+        if (dataWebSocket == null) {
+            dataReconnectAttempts = 0
+            connectToRelay(target)
+        }
+        android.widget.Toast.makeText(this, "正在连接，连上后自动发送", android.widget.Toast.LENGTH_SHORT).show()
+        return true
+    }
+
+    private fun flushPendingSend() {
+        val pending = pendingSend ?: return
+        pendingSend = null
+        deliveryTimeoutHandler.removeCallbacks(pendingSendTimeout)
+        if (sendEncryptedMessage(
+                pending.content,
+                pending.pressEnter,
+                clearInputOnAck = !pending.isResend,
+                isResend = pending.isResend
+            ) == null
+        ) {
+            android.widget.Toast.makeText(this, "未连接，内容已保留", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun clearPendingSend() {
+        pendingSend = null
+        deliveryTimeoutHandler.removeCallbacks(pendingSendTimeout)
+    }
+
     private fun scheduleDeliveryTimeout(messageId: String) {
         val timeout = Runnable {
             deliveryTimeouts.remove(messageId)
@@ -1407,7 +1481,7 @@ class MainActivity : AppCompatActivity() {
             }
             if (sendEncryptedMessage(content, pressEnter, clearInputOnAck = false, isResend = true) != null) {
                 Log.d("MainActivity", "⏳ [重发] 等待电脑端确认")
-            } else {
+            } else if (!queueUntilConnected(content, pressEnter, isResend = true)) {
                 android.widget.Toast.makeText(this, "未连接，内容已保留", android.widget.Toast.LENGTH_SHORT).show()
             }
         } catch (e: Exception) {
@@ -1429,7 +1503,9 @@ class MainActivity : AppCompatActivity() {
         try {
             Log.d("MainActivity", "🔐 [加密] 目标设备ID: $deviceId，内容长度: ${content.length} 字节")
             if (sendEncryptedMessage(content, pressEnter, clearInputOnAck = true, isResend = false) == null) {
-                android.widget.Toast.makeText(this, "未连接，内容已保留", android.widget.Toast.LENGTH_SHORT).show()
+                if (!queueUntilConnected(content, pressEnter, isResend = false)) {
+                    android.widget.Toast.makeText(this, "未连接，内容已保留", android.widget.Toast.LENGTH_SHORT).show()
+                }
                 return
             }
             Log.d("MainActivity", "⏳ 消息已发出，等待电脑端确认后再清空")
@@ -2405,7 +2481,10 @@ class MainActivity : AppCompatActivity() {
                 deviceStatusIcon.setColorFilter(iconColor, android.graphics.PorterDuff.Mode.SRC_IN)
                 deviceStatusCard.setCardBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.divider))
                 deviceStatusName.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
-                deviceStatusDot.visibility = if (isWebSocketConnected) android.view.View.VISIBLE else android.view.View.GONE
+                // 绿点表示当前电脑在线可接收，而不只是连上了中继
+                val computerOnline = isWebSocketConnected && currentDevice != null &&
+                    onlineServerIds.contains(currentDevice.deviceId)
+                deviceStatusDot.visibility = if (computerOnline) android.view.View.VISIBLE else android.view.View.GONE
                 deviceStatusArrow.visibility = if (devices.size > 1) android.view.View.VISIBLE else android.view.View.GONE
             }
         }
@@ -2485,6 +2564,17 @@ class MainActivity : AppCompatActivity() {
         hasAutoSwitchedThisResume = false  // 重置防重复标志
         
         Log.d("MainActivity", "▶️ onResume: isWarmStart=$isWarmStart")
+
+        // 配对页会把新电脑写为「上次连接设备」。回到主界面时采用它，
+        // 否则会用内存里的旧设备重连，并把旧 ID 写回覆盖新配对。
+        if (isWarmStart && deviceId != null) {
+            deviceManager.getLastConnectedDevice()?.let { last ->
+                if (last.deviceId != deviceId) {
+                    deviceId = last.deviceId
+                    deviceName = last.deviceName
+                }
+            }
+        }
         
         // 💡 后台全断方案：热启动时统一重建所有连接
         if (isWarmStart && deviceId != null) {
@@ -2580,6 +2670,7 @@ class MainActivity : AppCompatActivity() {
         stopConnectionMonitoring()
         // 停止变暗倒计时
         stopDimTimer()
+        clearPendingSend()
         // 💡 后台全断：断开所有 WebSocket 连接，实现零后台耗电
         cancelPendingReconnect()
         closeDataWebSocket("进入后台")
@@ -2602,35 +2693,6 @@ class MainActivity : AppCompatActivity() {
     }
     
     // MARK: - 智能连接和自动切换
-    
-    /**
- * 检查在线设备并自动切换
- * 启动时调用，查询中继服务器获取在线 PC 列表
- * 💡 修改：不再自动切换设备，尊重用户的上次选择
- * @param onComplete 检查完成后的回调
- */
-private fun checkOnlineAndAutoSwitch(onComplete: () -> Unit) {
-    val pairedDevices = deviceManager.getPairedDevices()
-    
-    // 如果没有配对设备，直接跳过
-    if (pairedDevices.isEmpty()) {
-        Log.d("MainActivity", "🔄 没有配对设备，跳过在线检查")
-        onComplete()
-        return
-    }
-    
-    // 如果只有一个配对设备，直接使用
-    if (pairedDevices.size == 1) {
-        Log.d("MainActivity", "🔄 只有一个配对设备，直接使用")
-        onComplete()
-        return
-    }
-    
-    // 💡 有多个配对设备时，使用上次选择的设备，不自动切换
-    Log.d("MainActivity", "🔄 有多个配对设备，使用上次选择的设备: $deviceId")
-    onComplete()
-}
-    
     
     /**
      * 启动定时连接检查
