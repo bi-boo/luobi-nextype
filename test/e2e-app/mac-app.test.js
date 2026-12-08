@@ -95,13 +95,18 @@ test('真实 Mac 应用：配对、收发、失败回执、重启后仍可用', 
     // 测试版应用的配置目录由测试创建，每次从空白状态开始
     await fs.rm(APP_DATA_DIR, { recursive: true, force: true });
 
-    const relay = await createApplication({
-        allowInsecure: true,
-        dataFile: path.join(relayDir, 'trust.json'),
-        backupDir: path.join(relayDir, 'backups'),
-        logger: { info() {}, warn() {}, error() {} }
-    });
-    await relay.listen(RELAY_PORT, '127.0.0.1');
+    // 中继可以在测试中途停机再启动；信任库在同一个文件里，重启后配对关系仍在
+    const startRelay = async () => {
+        const application = await createApplication({
+            allowInsecure: true,
+            dataFile: path.join(relayDir, 'trust.json'),
+            backupDir: path.join(relayDir, 'backups'),
+            logger: { info() {}, warn() {}, error() {} }
+        });
+        await application.listen(RELAY_PORT, '127.0.0.1');
+        return application;
+    };
+    let relay = await startRelay();
 
     const mac = new MacApp(e2eDir);
     const phone = ScriptedPeer.phone(RELAY_PORT);
@@ -154,6 +159,23 @@ test('真实 Mac 应用：配对、收发、失败回执、重启后仍可用', 
                 '手机重连后',
                 'Mac 重启后'
             ]);
+        });
+
+        // 旧逻辑重连 10 次（50 秒）后放弃，中继停机稍久电脑端就永久离线。
+        // 停机时间必须超过 50 秒才能证明「不再放弃」。
+        await test('中继停机超过一分钟后恢复，Mac 应用自己连回来', async () => {
+            await phone.disconnect();
+            await relay.close();
+            await new Promise((resolve) => setTimeout(resolve, 65_000));
+            relay = await startRelay();
+            await phone.connect();
+            await waitUntil('Mac 应用重新连上中继', async () => {
+                phone.send({ type: 'discover' });
+                const list = await phone.waitFor('server_list');
+                return list.servers.some((server) => server.deviceId === macId);
+            }, 30_000);
+            const receipt = await sendAndAwaitReceipt(phone, macId, '中继恢复后', 'paste');
+            assert.equal(receipt.type, 'ack');
         });
     } finally {
         await mac.stop();

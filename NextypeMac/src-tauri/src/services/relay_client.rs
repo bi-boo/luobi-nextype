@@ -7,7 +7,7 @@ use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_store::StoreExt;
 use tokio::net::TcpStream;
@@ -496,8 +496,12 @@ async fn relay_client_task(
     let mut heartbeat_interval = interval(Duration::from_secs(10));
     let mut timeout_check_interval = interval(Duration::from_secs(60)); // 每60秒检查一次超时
     let mut pairing_timeout_interval = interval(Duration::from_secs(1));
-    let max_reconnect_attempts = 10;
-    let reconnect_delay = Duration::from_secs(5);
+    // 最近一次收到服务端任何消息的时刻，用来发现「看似连着、实际已死」的连接
+    let mut last_inbound = Instant::now();
+    // 上一次心跳时的系统时间，用来发现电脑休眠过
+    let mut last_heartbeat_wall = SystemTime::now();
+    // 下一次重连的时刻。用时刻而不是原地 sleep，等待期间仍能处理命令
+    let mut next_reconnect_at: Option<Instant> = None;
 
     loop {
         tokio::select! {
@@ -526,6 +530,8 @@ async fn relay_client_task(
                         match connect_to_server(&url).await {
                             Ok(stream) => {
                                 ws_stream = Some(stream);
+                                last_inbound = Instant::now();
+                                next_reconnect_at = None;
                                 inner.write().state = RelayClientState::Connected;
                                 inner.write().reconnect_attempts = 0;
                                 tracing::info!("✅ 中继服务器连接成功");
@@ -747,6 +753,9 @@ async fn relay_client_task(
                     false
                 }
             } => {
+                if !connection_closed && ws_stream.is_some() {
+                    last_inbound = Instant::now();
+                }
                 if connection_closed {
                     ws_stream = None;
                     inner.write().state = RelayClientState::Disconnected;
@@ -757,11 +766,46 @@ async fn relay_client_task(
 
             // 心跳（P2-9: 获取实际系统闲置时间）
             _ = heartbeat_interval.tick() => {
-                if inner.read().state == RelayClientState::Connected && inner.read().registered {
-                    if let Some(stream) = &mut ws_stream {
-                        let idle_time = get_system_idle_time();
-                        let msg = WsMessage::Heartbeat { idle_time };
-                        let _ = send_message(stream, &msg).await;
+                let wall_now = SystemTime::now();
+                let wall_gap = wall_now
+                    .duration_since(last_heartbeat_wall)
+                    .unwrap_or_default();
+                last_heartbeat_wall = wall_now;
+
+                if ws_stream.is_some() {
+                    // 休眠唤醒或服务端长时间无回应时，连接多半已死但系统还没报错，主动重建
+                    let mut dead_reason = if system_was_asleep(wall_gap) {
+                        Some("电脑休眠后唤醒")
+                    } else if server_went_silent(last_inbound.elapsed()) {
+                        Some("服务端长时间无回应")
+                    } else {
+                        None
+                    };
+                    if dead_reason.is_none()
+                        && inner.read().state == RelayClientState::Connected
+                        && inner.read().registered
+                    {
+                        if let Some(stream) = &mut ws_stream {
+                            let idle_time = get_system_idle_time();
+                            let msg = WsMessage::Heartbeat { idle_time };
+                            if send_message(stream, &msg).await.is_err() {
+                                dead_reason = Some("心跳发送失败");
+                            }
+                        }
+                    }
+                    if let Some(reason) = dead_reason {
+                        tracing::warn!("⚠️ {}，重建中继连接", reason);
+                        if let Some(mut stream) = ws_stream.take() {
+                            let _ = timeout(Duration::from_secs(1), stream.close(None)).await;
+                        }
+                        {
+                            let mut guard = inner.write();
+                            guard.state = RelayClientState::Disconnected;
+                            guard.registered = false;
+                            guard.reconnect_attempts = 0;
+                        }
+                        next_reconnect_at = None;
+                        on_relay_disconnected(&app, &inner);
                     }
                 }
             }
@@ -850,53 +894,59 @@ async fn relay_client_task(
             }
         }
 
-        // 检查是否需要重连
-        let should_reconnect = should_auto_reconnect(&inner.read(), max_reconnect_attempts);
+        // 检查是否需要重连：不设次数上限，间隔逐步拉长到 15 秒
+        if !should_auto_reconnect(&inner.read()) {
+            next_reconnect_at = None;
+            continue;
+        }
+        let Some(url) = inner.read().server_url.clone() else {
+            continue;
+        };
+        let now = Instant::now();
+        match next_reconnect_at {
+            None => {
+                let delay = reconnect_delay(inner.read().reconnect_attempts);
+                tracing::info!("🔄 {}秒后尝试重连", delay.as_secs());
+                next_reconnect_at = Some(now + delay);
+                continue;
+            }
+            Some(at) if now < at => continue,
+            Some(_) => next_reconnect_at = None,
+        }
 
-        if should_reconnect {
-            let url = inner.read().server_url.clone();
-            if let Some(url) = url {
-                inner.write().reconnect_attempts += 1;
-                let attempts = inner.read().reconnect_attempts;
-                tracing::info!(
-                    "🔄 {}秒后尝试重连 ({}/{})",
-                    reconnect_delay.as_secs(),
-                    attempts,
-                    max_reconnect_attempts
-                );
+        {
+            let mut guard = inner.write();
+            guard.reconnect_attempts = guard.reconnect_attempts.saturating_add(1);
+            guard.state = RelayClientState::Connecting;
+            guard.registered = false;
+        }
+        match connect_to_server(&url).await {
+            Ok(stream) => {
+                ws_stream = Some(stream);
+                last_inbound = Instant::now();
+                inner.write().state = RelayClientState::Connected;
+                inner.write().reconnect_attempts = 0;
+                tracing::info!("✅ 重连成功");
 
-                tokio::time::sleep(reconnect_delay).await;
-
-                inner.write().state = RelayClientState::Connecting;
-                inner.write().registered = false;
-                match connect_to_server(&url).await {
-                    Ok(stream) => {
-                        ws_stream = Some(stream);
-                        inner.write().state = RelayClientState::Connected;
-                        inner.write().reconnect_attempts = 0;
-                        tracing::info!("✅ 重连成功");
-
-                        // 重连后仍只先发送身份注册。
-                        let register_msg = match build_register_message(&app, "macos") {
-                            Ok(message) => message,
-                            Err(error) => {
-                                tracing::error!("❌ 无法准备设备身份: {}", error);
-                                inner.write().state = RelayClientState::Disconnected;
-                                continue;
-                            }
-                        };
-                        if let Some(stream) = &mut ws_stream {
-                            if let Err(error) = send_message(stream, &register_msg).await {
-                                tracing::error!("❌ 重连后发送注册请求失败: {}", error);
-                                inner.write().state = RelayClientState::Disconnected;
-                            }
-                        }
+                // 重连后仍只先发送身份注册。
+                let register_msg = match build_register_message(&app, "macos") {
+                    Ok(message) => message,
+                    Err(error) => {
+                        tracing::error!("❌ 无法准备设备身份: {}", error);
+                        inner.write().state = RelayClientState::Disconnected;
+                        continue;
                     }
-                    Err(e) => {
-                        tracing::error!("❌ 重连失败: {}", e);
+                };
+                if let Some(stream) = &mut ws_stream {
+                    if let Err(error) = send_message(stream, &register_msg).await {
+                        tracing::error!("❌ 重连后发送注册请求失败: {}", error);
                         inner.write().state = RelayClientState::Disconnected;
                     }
                 }
+            }
+            Err(e) => {
+                tracing::error!("❌ 重连失败: {}", e);
+                inner.write().state = RelayClientState::Disconnected;
             }
         }
     }
@@ -1041,11 +1091,33 @@ fn is_terminal_server_error(code: Option<&str>) -> bool {
     )
 }
 
-fn should_auto_reconnect(inner: &RelayClientInner, max_reconnect_attempts: u32) -> bool {
+fn should_auto_reconnect(inner: &RelayClientInner) -> bool {
     inner.state == RelayClientState::Disconnected
         && inner.server_url.is_some()
         && inner.terminal_error.is_none()
-        && inner.reconnect_attempts < max_reconnect_attempts
+}
+
+/// 第 N 次重连前等待多久：1、2、4、8 秒，之后固定 15 秒。
+/// 不设次数上限：中继重启或断网再久，恢复后电脑端都能自己连回来。
+fn reconnect_delay(attempts: u32) -> Duration {
+    Duration::from_secs(match attempts {
+        0 => 1,
+        1 => 2,
+        2 => 4,
+        3 => 8,
+        _ => 15,
+    })
+}
+
+/// 心跳每 10 秒一次且服务端每次都回应，超过 35 秒没收到任何消息即视为连接已死。
+fn server_went_silent(since_last_inbound: Duration) -> bool {
+    since_last_inbound > Duration::from_secs(35)
+}
+
+/// 两次心跳之间系统时间走了 30 秒以上，说明电脑休眠过（心跳间隔只有 10 秒）。
+/// 休眠期间连接通常已被对端或路由器丢弃，但本机要很久才会报错。
+fn system_was_asleep(wall_gap_between_heartbeats: Duration) -> bool {
+    wall_gap_between_heartbeats > Duration::from_secs(30)
 }
 
 /// 在任何中继注册之前固化 v2 身份。身份发生变化时，旧配置与密钥仅作
@@ -2934,9 +3006,32 @@ mod tests {
             server_url: Some("wss://relay.example.test".to_string()),
             ..RelayClientInner::default()
         };
-        assert!(should_auto_reconnect(&inner, 10));
+        assert!(should_auto_reconnect(&inner));
         inner.terminal_error = Some("AUTH_FAILED".to_string());
-        assert!(!should_auto_reconnect(&inner, 10));
+        assert!(!should_auto_reconnect(&inner));
+    }
+
+    #[test]
+    fn reconnect_never_gives_up_and_backs_off_to_a_cap() {
+        let mut inner = RelayClientInner {
+            state: RelayClientState::Disconnected,
+            server_url: Some("wss://relay.example.test".to_string()),
+            ..RelayClientInner::default()
+        };
+        inner.reconnect_attempts = 10_000;
+        assert!(should_auto_reconnect(&inner));
+
+        let delays: Vec<u64> = (0..7).map(|n| reconnect_delay(n).as_secs()).collect();
+        assert_eq!(delays, vec![1, 2, 4, 8, 15, 15, 15]);
+        assert_eq!(reconnect_delay(u32::MAX).as_secs(), 15);
+    }
+
+    #[test]
+    fn dead_connection_is_detected_by_silence_or_sleep() {
+        assert!(!server_went_silent(Duration::from_secs(30)));
+        assert!(server_went_silent(Duration::from_secs(36)));
+        assert!(!system_was_asleep(Duration::from_secs(11)));
+        assert!(system_was_asleep(Duration::from_secs(31)));
     }
 
     #[test]
