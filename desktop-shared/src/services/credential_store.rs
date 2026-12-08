@@ -26,7 +26,10 @@ impl SecretCache {
         account: &str,
         load: impl FnOnce() -> Result<Option<String>, String>,
     ) -> Result<Option<String>, String> {
-        let mut entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(cached) = entries.get(account) {
             return Ok(cached.clone());
         }
@@ -178,14 +181,22 @@ mod tests {
             loads.set(loads.get() + 1);
             Ok(Some("secret".to_string()))
         };
-        assert_eq!(cache.get_or_load("token", load).unwrap().as_deref(), Some("secret"));
-        assert_eq!(cache.get_or_load("token", load).unwrap().as_deref(), Some("secret"));
+        assert_eq!(
+            cache.get_or_load("token", load).unwrap().as_deref(),
+            Some("secret")
+        );
+        assert_eq!(
+            cache.get_or_load("token", load).unwrap().as_deref(),
+            Some("secret")
+        );
         assert_eq!(loads.get(), 1);
 
         // 「不存在」也缓存；另一个凭据项各自读取一次
         assert_eq!(cache.get_or_load("missing", || Ok(None)).unwrap(), None);
         assert_eq!(
-            cache.get_or_load("missing", || panic!("不应再次访问系统凭据库")).unwrap(),
+            cache
+                .get_or_load("missing", || panic!("不应再次访问系统凭据库"))
+                .unwrap(),
             None
         );
     }
@@ -193,18 +204,31 @@ mod tests {
     #[test]
     fn failed_reads_are_retried_and_writes_update_the_cache() {
         let cache = SecretCache::new();
-        assert!(cache.get_or_load("token", || Err("用户拒绝".to_string())).is_err());
+        assert!(cache
+            .get_or_load("token", || Err("用户拒绝".to_string()))
+            .is_err());
         assert_eq!(
-            cache.get_or_load("token", || Ok(Some("after-retry".to_string()))).unwrap().as_deref(),
+            cache
+                .get_or_load("token", || Ok(Some("after-retry".to_string())))
+                .unwrap()
+                .as_deref(),
             Some("after-retry")
         );
 
         cache.store("token", Some("rotated".to_string()));
         assert_eq!(
-            cache.get_or_load("token", || panic!("写入后应直接命中缓存")).unwrap().as_deref(),
+            cache
+                .get_or_load("token", || panic!("写入后应直接命中缓存"))
+                .unwrap()
+                .as_deref(),
             Some("rotated")
         );
         cache.store("token", None);
-        assert_eq!(cache.get_or_load("token", || panic!("删除后应直接命中缓存")).unwrap(), None);
+        assert_eq!(
+            cache
+                .get_or_load("token", || panic!("删除后应直接命中缓存"))
+                .unwrap(),
+            None
+        );
     }
 }

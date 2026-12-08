@@ -2,10 +2,9 @@
 // 剪贴板和键盘相关 Commands
 // ============================================================
 
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use crate::services::clipboard;
-use crate::state::SharedAppState;
 
 /// 检查是否有辅助功能权限
 #[tauri::command]
@@ -56,15 +55,7 @@ pub async fn handle_clipboard_content(
     content: String,
     action: String,
 ) -> Result<(), String> {
-    let config = app.state::<SharedAppState>().get_config();
-    clipboard::handle_clipboard_content(
-        &app,
-        content,
-        &action,
-        &config.btn1_suffix,
-        &config.btn2_suffix,
-        config.clear_after_paste,
-    )
-    .await
-    .map_err(|e| e.message)
+    clipboard::handle_clipboard_content(&app, &content, &action)
+        .await
+        .map_err(|e| e.message)
 }

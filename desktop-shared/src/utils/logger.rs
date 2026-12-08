@@ -28,6 +28,8 @@ pub struct TauriLogger {
 static LOG_CACHE: Lazy<Arc<RwLock<Vec<LogEntry>>>> =
     Lazy::new(|| Arc::new(RwLock::new(Vec::with_capacity(1000))));
 static APP_HANDLE: Lazy<Arc<RwLock<Option<AppHandle>>>> = Lazy::new(|| Arc::new(RwLock::new(None)));
+/// 当前日志文件的实际路径，供清空日志时使用
+static LOG_FILE_PATH: Lazy<RwLock<Option<PathBuf>>> = Lazy::new(|| RwLock::new(None));
 
 impl TauriLogger {
     pub fn new(app_name: &str) -> Self {
@@ -48,6 +50,7 @@ impl TauriLogger {
         }
 
         let log_file_path = log_dir.join("clipboard-sync.log");
+        *LOG_FILE_PATH.write() = Some(log_file_path.clone());
 
         Self {
             app_handle: APP_HANDLE.clone(),
@@ -70,11 +73,8 @@ impl TauriLogger {
         let mut cache = LOG_CACHE.write();
         cache.clear();
 
-        // 同时尝试清空文件
-        if let Ok(_handle) = APP_HANDLE.read().as_ref().ok_or("No AppHandle") {
-            let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-            let log_file =
-                PathBuf::from(home).join("Library/Logs/nextype-tauri/clipboard-sync.log");
+        // 同时清空日志文件
+        if let Some(log_file) = LOG_FILE_PATH.read().as_ref() {
             if log_file.exists() {
                 let _ = fs::write(log_file, "");
             }

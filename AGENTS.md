@@ -7,7 +7,8 @@
 | 目录 | 说明 |
 |------|------|
 | `NextypeMac/` | macOS 桌面端，Tauri 2 + Rust + 原生 HTML/JS。Mac 端踩坑记录见 `NextypeMac/CLAUDE.md` |
-| `NextypeWindows/` | Windows 桌面端，从 Mac 端复制而来，两边大部分 Rust 与前端代码相同 |
+| `NextypeWindows/` | Windows 桌面端，与 Mac 端结构相同；平台专属的是剪贴板、热键、托盘和启动入口 |
+| `desktop-shared/` | Mac 和 Windows 共用的 Rust 源码：中继客户端、加密、凭据存储、设备管理、日志、测试模式和大部分命令。两个工程在各自的 `mod.rs` 里用 `#[path]` 引用同一份文件 |
 | `NextypeAndroid/` | Android 端，Kotlin + XML 布局 |
 | `NextypeApp/` | iOS 端，SwiftUI |
 | `relay-server/` | 中继服务器，Node.js 22 + WebSocket |
@@ -17,11 +18,13 @@
 
 ## 开发约定
 
-- 修改 `NextypeMac/src-tauri` 或 `NextypeMac/src` 下 Mac 与 Windows 共有的逻辑时，检查 `NextypeWindows/` 的同名文件是否需要同步修改，并在交付说明里写明是否已同步。
+- `desktop-shared/src/` 下的 Rust 文件只有一份，改一处两端都生效；平台差异在文件内用 `#[cfg(target_os = ...)]` 区分。两端都需要的新逻辑放这里，不要在 `NextypeMac/` 和 `NextypeWindows/` 各写一份。
+- 前端（`src/` 下的 HTML/JS/CSS）和 `clipboard.rs`、`hotkey_manager.rs`、`tray.rs`、`utils/config.rs`、`lib.rs` 等文件两端仍各有一份。修改其中 Mac 与 Windows 共有的逻辑时，检查另一端的同名文件是否需要同步修改，并在交付说明里写明是否已同步。
+- 改动 `desktop-shared/` 或 Windows 端后，在 Mac 上可以对 Windows 目标做编译检查：`cd NextypeWindows/src-tauri && cargo check --lib --tests --target x86_64-pc-windows-msvc`。需要先 `rustup target add x86_64-pc-windows-msvc`，并在 `PATH` 里提供 `llvm-rc`（`brew install llvm`）。这只检查能否编译，不能运行测试，Windows 的测试由 CI 执行。
 - 桌面端前端直接使用 `window.__TAURI__.core.invoke` 和 `window.__TAURI__.event.listen`，没有中间适配层。
 - 桌面端 `tauri.conf.json` 的 `security.csp` 必须保持 `null`，原因见 `NextypeMac/CLAUDE.md`。
 - 协议 v2 的改动要同时覆盖四端和中继，并补 `relay-server/test/` 的测试。
-- `relay-server/test/e2e.test.js` 是端到端测试：启动真实中继，用 `test/support/scripted-peer.js` 里的脚本客户端扮演手机和电脑，走配对、加密收发和回执。改动配对流程、信封格式或回执消息时，先在这里补用例。其中的固定向量与两端桌面的 `relay_crypto.rs` 测试共用，改一处要同步另一处。
+- `relay-server/test/e2e.test.js` 是端到端测试：启动真实中继，用 `test/support/scripted-peer.js` 里的脚本客户端扮演手机和电脑，走配对、加密收发和回执。改动配对流程、信封格式或回执消息时，先在这里补用例。其中的固定向量与 `desktop-shared/src/services/relay_crypto.rs` 的测试共用，改一处要同步另一处。
 
 ## 设备身份
 
@@ -51,7 +54,7 @@
 - iOS 真实 App 端到端测试：`bash test/e2e-app/run-ios.sh`，约两分钟。脚本会在名为 `Nextype-E2E` 的专用模拟器上安装 App，启动本地中继和脚本电脑端（`test/e2e-app/stub-desktop.js`），再用 Maestro 跑 `test/e2e-app/ios-flows/` 里的流程：配对、发送、失败回执、草稿恢复、电脑离线与恢复、中继停机后恢复。运行期间本机 8444 和 8445 端口不能被占用。只在本机运行，未接入 CI。
 - Android 真实 App 端到端测试：`bash test/e2e-app/run-android.sh`，约两分钟。脚本用 `-PnextypeE2eRelayUrl=ws://10.0.2.2:8444` 构建一份连本地中继的调试包，装到 Android 模拟器（没有运行中的模拟器时自动启动第一台 AVD），再用 Maestro 跑 `test/e2e-app/android-flows/` 里的流程。Maestro 在 Android 上不能输入中文，流程里的输入用英文，中文内容由脚本写进调试包的草稿存储后发送。Android 的提示是 Toast，流程不断言提示文字，只断言输入框内容和脚本电脑端实际收到的内容。运行期间本机 8444 和 8445 端口不能被占用。只在本机运行，未接入 CI。
 - Mac 真实应用端到端测试：`bash test/e2e-app/run-mac.sh`，首次构建约一分钟，之后几秒。脚本构建一份独立标识 `com.nextype.app.e2e` 的调试版应用，让它连本地中继（8446 端口），由脚本手机端完成配对、收发、失败回执，并验证应用重启后配对仍有效。只在本机运行，未接入 CI。
-- 桌面端测试模式（`src-tauri/src/utils/e2e.rs`）只在调试构建里生效，由环境变量 `NEXTYPE_E2E_DIR` 打开：设备身份和密钥存到该目录而不是系统凭据库，收到的内容写入 `received.jsonl` 而不是粘贴，并跳过辅助功能授权的重置。真实的按键粘贴和辅助功能授权不在自动化范围内，改动 `clipboard.rs` 的粘贴逻辑后仍需真机验证。
+- 桌面端测试模式（`desktop-shared/src/utils/e2e.rs`）只在调试构建里生效，由环境变量 `NEXTYPE_E2E_DIR` 打开：设备身份和密钥存到该目录而不是系统凭据库，收到的内容写入 `received.jsonl` 而不是粘贴，并跳过辅助功能授权的重置。真实的按键粘贴和辅助功能授权不在自动化范围内，改动 `clipboard.rs` 的粘贴逻辑后仍需真机验证。
 
 ## 服务器与部署
 

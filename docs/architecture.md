@@ -89,7 +89,7 @@ macOS / Windows
 |------|----------|
 | 中继协议 | `relay-server/protocol.js` |
 | 信任库 | `relay-server/trust-store.js` |
-| macOS / Windows 密码学 | `src-tauri/src/services/relay_crypto.rs` |
+| macOS / Windows 密码学 | `desktop-shared/src/services/relay_crypto.rs` |
 | Android 密码学 | `NextypeAndroid/.../RelaySecurity.kt` |
 | iOS 密码学 | `NextypeApp/NextypeApp/RelaySecurity.swift` |
 | 中继测试 | `relay-server/test/` |

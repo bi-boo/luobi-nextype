@@ -236,7 +236,7 @@ function publicKeyOf(privateKeyHex) {
     return ecdh.getPublicKey().toString('base64');
 }
 
-// 这组固定向量同时写在桌面端的 Rust 测试里（relay_crypto.rs）。
+// 这组固定向量同时写在桌面端的 Rust 测试里（desktop-shared/src/services/relay_crypto.rs）。
 // 两边任何一方改动密钥派生或信封格式，对应测试都会失败。
 test('密钥派生与信封加密符合跨端固定向量', () => {
     const phonePrivate = '11'.repeat(32);

@@ -4,6 +4,7 @@
 
 mod commands;
 mod services;
+#[path = "../../../desktop-shared/src/state.rs"]
 mod state;
 mod utils;
 

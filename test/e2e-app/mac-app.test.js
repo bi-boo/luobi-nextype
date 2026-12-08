@@ -2,7 +2,7 @@
 
 // 真实 Mac 应用的端到端测试：本地中继 ↔ 测试模式下的真实 Mac 应用 ↔ 脚本手机端。
 // 由 run-mac.sh 构建测试版应用后调用，需要环境变量 NEXTYPE_E2E_APP_BINARY。
-// Mac 应用在测试模式下把收到的内容写进文件而不是粘贴到系统焦点，见 utils/e2e.rs。
+// Mac 应用在测试模式下把收到的内容写进文件而不是粘贴到系统焦点，见 desktop-shared/src/utils/e2e.rs。
 
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');

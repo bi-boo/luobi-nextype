@@ -21,6 +21,12 @@ use crate::state::SharedAppState;
 use crate::utils::config::{AppConfig, TrustedDevice};
 
 const PROTOCOL_VERSION: u8 = 2;
+/// 注册到中继时上报的平台名。本文件由 Mac 和 Windows 两个工程共用。
+const PLATFORM: &str = if cfg!(target_os = "windows") {
+    "windows"
+} else {
+    "macos"
+};
 const MAX_PENDING_PAIRING_SESSIONS: usize = 8;
 const PENDING_PAIRING_SESSION_TTL: Duration = Duration::from_secs(5 * 60);
 const PAIRING_PRECOMMIT_TIMEOUT: Duration = Duration::from_secs(35);
@@ -537,7 +543,7 @@ async fn relay_client_task(
                                 tracing::info!("✅ 中继服务器连接成功");
 
                                 // 只发送身份注册；其他命令必须等 registered 回执。
-                                let register_msg = match build_register_message(&app, "macos") {
+                                let register_msg = match build_register_message(&app, PLATFORM) {
                                     Ok(message) => message,
                                     Err(error) => {
                                         tracing::error!("❌ 无法准备设备身份: {}", error);
@@ -929,7 +935,7 @@ async fn relay_client_task(
                 tracing::info!("✅ 重连成功");
 
                 // 重连后仍只先发送身份注册。
-                let register_msg = match build_register_message(&app, "macos") {
+                let register_msg = match build_register_message(&app, PLATFORM) {
                     Ok(message) => message,
                     Err(error) => {
                         tracing::error!("❌ 无法准备设备身份: {}", error);
@@ -952,8 +958,30 @@ async fn relay_client_task(
     }
 }
 
+/// 获取系统闲置时间（秒）- Windows 实现
+#[cfg(target_os = "windows")]
+fn get_system_idle_time() -> u64 {
+    use windows::Win32::System::SystemInformation::GetTickCount64;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+
+    unsafe {
+        let mut last_input = LASTINPUTINFO {
+            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        if GetLastInputInfo(&mut last_input).as_bool() {
+            // GetTickCount64 不溢出；dwTime 是 u32，转 u32 再 wrapping_sub 处理 49 天回绕
+            let tick_count = GetTickCount64() as u32;
+            let idle_ms = tick_count.wrapping_sub(last_input.dwTime);
+            return (idle_ms / 1000) as u64;
+        }
+    }
+    0
+}
+
 /// 获取系统闲置时间（秒）- macOS 实现
 /// 通过 IOKit FFI 直接读取 HIDIdleTime，避免每 10 秒 fork+exec ioreg 子进程
+#[cfg(target_os = "macos")]
 fn get_system_idle_time() -> u64 {
     use core_foundation::base::TCFType;
     use core_foundation::string::CFString;
@@ -2861,9 +2889,9 @@ async fn handle_server_message(app: &AppHandle, inner: &Arc<RwLock<RelayClientIn
 
 /// relay 连接断开时的统一清理：清空在线列表并复位托盘图标
 fn on_relay_disconnected(app: &AppHandle, inner: &Arc<RwLock<RelayClientInner>>) {
-    let (had_devices, invalidated_pairing_code) = {
+    let (online_ids, invalidated_pairing_code) = {
         let mut guard = inner.write();
-        let had_devices = !guard.online_clients.is_empty();
+        let online_ids: Vec<String> = guard.online_clients.iter().cloned().collect();
         let invalidated_pairing_code = guard.server_url.as_ref().and_then(|_| {
             guard
                 .active_pairing_public_key
@@ -2877,8 +2905,9 @@ fn on_relay_disconnected(app: &AppHandle, inner: &Arc<RwLock<RelayClientInner>>)
         guard.device_sessions.clear();
         guard.pending_pairing_sessions.clear();
         guard.active_pairing_public_key = None;
-        (had_devices, invalidated_pairing_code)
+        (online_ids, invalidated_pairing_code)
     };
+    let had_devices = !online_ids.is_empty();
 
     if let Some(code) = invalidated_pairing_code {
         let _ = app.emit("relay:pairing_invalidated", code);
@@ -2887,6 +2916,9 @@ fn on_relay_disconnected(app: &AppHandle, inner: &Arc<RwLock<RelayClientInner>>)
 
     let state = app.state::<SharedAppState>();
     state.clear_online_devices();
+    for device_id in &online_ids {
+        let _ = app.emit("relay:client_offline", device_id);
+    }
 
     if had_devices {
         let _ = crate::services::tray::update_tray_menu(app);

@@ -206,13 +206,19 @@ fn release_clipboard_later(
 /// 处理剪贴板内容（核心业务逻辑）
 pub async fn handle_clipboard_content(
     app: &AppHandle,
-    content: String,
+    content: &str,
     action: &str,
-    btn1_suffix: &str,
-    btn2_suffix: &str,
-    clear_after_paste: bool,
 ) -> Result<(), ClipboardActionError> {
+    use crate::state::SharedAppState;
+    use tauri::Manager;
+
     let action_guard = CLIPBOARD_ACTION_LOCK.lock().await;
+    let config = app.state::<SharedAppState>().get_config();
+    let (btn1_suffix, btn2_suffix, clear_after_paste) = (
+        config.btn1_suffix.as_str(),
+        config.btn2_suffix.as_str(),
+        config.clear_after_paste,
+    );
 
     if !matches!(action, "copy" | "paste" | "paste-enter" | "paste_enter") {
         return Err(ClipboardActionError::new(
@@ -232,7 +238,7 @@ pub async fn handle_clipboard_content(
     let final_content = match action {
         "paste" => format!("{}{}", content, btn1_suffix),
         "paste-enter" | "paste_enter" => format!("{}{}", content, btn2_suffix),
-        "copy" => content.clone(),
+        "copy" => content.to_string(),
         _ => unreachable!("action was validated above"),
     };
 
