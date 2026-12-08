@@ -32,7 +32,7 @@
 
 ## 构建
 
-- Mac 正式包：在 `NextypeMac/` 下执行 `bash build.sh`。签名身份通过环境变量 `APPLE_SIGNING_IDENTITY` 传入，脚本会签名并提交公证；`tauri.conf.json` 里的 `signingIdentity` 为 `null`，直接运行 `npm run tauri build` 得不到正式签名包。
+- Mac 正式包：在 `NextypeMac/` 下执行 `bash build.sh`。签名身份通过环境变量 `APPLE_SIGNING_IDENTITY` 传入，脚本会签名并提交公证，公证凭据取自钥匙串里名为 `nextype-notary` 的 notarytool 配置（保存方法见 `NextypeMac/README.md`），不需要在命令行传密码；`tauri.conf.json` 里的 `signingIdentity` 为 `null`，直接运行 `npm run tauri build` 得不到正式签名包。
 - Android 装到真机：`cd NextypeAndroid && bash build-and-install.sh`，需要手机通过 USB 连接并开启 USB 调试。系统 Java 不可用时先执行 `export JAVA_HOME="$(brew --prefix openjdk@17)"`。
 - iOS：用 Xcode 打开 `NextypeApp/NextypeApp.xcodeproj`，最低系统版本 iOS 17。
 - 中继测试与端到端测试：`cd relay-server && npm test`，几秒内跑完，CI 每次提交都会执行。

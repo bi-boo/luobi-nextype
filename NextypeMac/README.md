@@ -31,10 +31,16 @@ NEXTYPE_BUILD_MODE=development bash build.sh
 # 正式构建：必须从干净的 Git HEAD 执行
 export APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAM_ID)"
 export APPLE_TEAM_ID="YOUR_TEAM_ID"
-export APPLE_ID="your-apple-id@example.com"
-export APP_SPECIFIC_PASSWORD="your-app-specific-password"
 NEXTYPE_BUILD_MODE=release bash build.sh
 ```
+
+公证凭据保存在钥匙串里，只需保存一次。下面的命令会提示输入 Apple ID 和 App 专用密码，密码不会出现在命令行或环境变量中：
+
+```bash
+xcrun notarytool store-credentials nextype-notary --team-id YOUR_TEAM_ID
+```
+
+配置名默认是 `nextype-notary`，可用环境变量 `NEXTYPE_NOTARY_PROFILE` 指定别的名称。不想用钥匙串时，同时设置 `APPLE_ID` 和 `APP_SPECIFIC_PASSWORD` 两个环境变量，构建脚本会改用它们。
 
 正式模式会将当前 40 位 Git commit 写入 App 已签名的 `Info.plist`，然后完成 Developer ID 签名、公证、票据装订和产物验证。证书或公证凭据缺失时会终止，不会降级为 ad-hoc 签名。
 

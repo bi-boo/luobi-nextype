@@ -63,9 +63,19 @@ if ! security find-identity -v -p codesigning | grep -Fq "$SIGNING_IDENTITY"; th
     echo "❌ Keychain 中未找到指定的 Developer ID Application 证书，已终止正式构建" >&2
     exit 1
 fi
-if [ -z "${APPLE_ID:-}" ] || [ -z "${APP_SPECIFIC_PASSWORD:-}" ]; then
-    echo "❌ 正式构建必须设置 APPLE_ID 和 APP_SPECIFIC_PASSWORD 以完成公证" >&2
-    exit 1
+# 公证凭据：默认使用钥匙串里的 notarytool 配置，密码不出现在命令行和环境变量里。
+# 配置用 `xcrun notarytool store-credentials` 保存一次即可，见 NextypeMac/README.md。
+# 同时设置了 APPLE_ID 和 APP_SPECIFIC_PASSWORD 时改用这两个环境变量。
+NOTARY_PROFILE="${NEXTYPE_NOTARY_PROFILE:-nextype-notary}"
+if [ -n "${APPLE_ID:-}" ] && [ -n "${APP_SPECIFIC_PASSWORD:-}" ]; then
+    NOTARY_AUTH=(--apple-id "$APPLE_ID" --password "$APP_SPECIFIC_PASSWORD" --team-id "$TEAM_ID")
+else
+    # 构建前先确认凭据可用，避免构建完才发现无法公证
+    if ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
+        echo "❌ 钥匙串配置「$NOTARY_PROFILE」不可用，无法公证。请先保存公证凭据，见 NextypeMac/README.md" >&2
+        exit 1
+    fi
+    NOTARY_AUTH=(--keychain-profile "$NOTARY_PROFILE")
 fi
 
 echo "[build] 使用 Developer ID Application 证书构建"
@@ -82,11 +92,7 @@ fi
 DMG="${DMGS[0]}"
 
 echo "[notarize] 提交 DMG 至 Apple Notary Service"
-xcrun notarytool submit "$DMG" \
-    --apple-id "$APPLE_ID" \
-    --password "$APP_SPECIFIC_PASSWORD" \
-    --team-id "$TEAM_ID" \
-    --wait
+xcrun notarytool submit "$DMG" "${NOTARY_AUTH[@]}" --wait
 xcrun stapler staple "$DMG"
 
 VERSION="$(node -p "require('./package.json').version")"
