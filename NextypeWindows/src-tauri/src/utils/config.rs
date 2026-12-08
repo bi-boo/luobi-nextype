@@ -204,7 +204,7 @@ fn default_device_name() -> String {
 }
 
 fn default_version() -> String {
-    "2.0.1".to_string()
+    "2.0.2".to_string()
 }
 
 /// 生成稳定的设备 ID（与 Electron 版本一致）
@@ -254,7 +254,7 @@ impl Default for AppConfig {
             longpress_coordinates: serde_json::Value::Array(Vec::new()),
             longpress_auto_insert: false,
             longpress_auto_insert_delay: 300,
-            version: "2.0.1".to_string(),
+            version: "2.0.2".to_string(),
             bytes_to_chars_migrated: false,
         }
     }

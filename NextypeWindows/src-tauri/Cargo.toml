@@ -1,6 +1,6 @@
 [package]
 name = "nextype-windows"
-version = "2.0.1"
+version = "2.0.2"
 description = "落笔 Nextype - 跨设备剪贴板同步应用 (Windows)"
 authors = ["Baozheng"]
 edition = "2021"

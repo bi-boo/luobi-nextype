@@ -251,7 +251,7 @@ console.log(`落笔 Nextype ${release.version}`);
 console.log('');
 console.log(release.releaseNotes || '');
 console.log('');
-console.log(`升级说明：从 2.0.0 升级不需要重新配对。从 1.x 升级时，电脑端和手机端要一起升级到 2.x，并重新配对一次；2.x 与 1.x 不互通。1.x 可继续使用到 ${process.env.V1_SUNSET_DATE}，之后旧中继下线，1.x 将无法连接。`);
+console.log(`升级说明：从 2.0.x 升级不需要重新配对。从 1.x 升级时，电脑端和手机端要一起升级到 2.x，并重新配对一次；2.x 与 1.x 不互通。1.x 可继续使用到 ${process.env.V1_SUNSET_DATE}，之后旧中继下线，1.x 将无法连接。`);
 NODE
 
 echo "🏷️  版本：$VERSION"

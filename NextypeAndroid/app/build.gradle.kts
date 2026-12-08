@@ -58,8 +58,8 @@ android {
         applicationId = "com.nextype.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 20001
-        versionName = "2.0.1"
+        versionCode = 20002
+        versionName = "2.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "RELAY_URL", "\"wss://nextypeapi.yuanfengai.cn:8444\"")
