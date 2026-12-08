@@ -84,7 +84,8 @@ class MainActivity : AppCompatActivity() {
     
     // 数据 WebSocket 断线重连
     private var dataReconnectAttempts = 0
-    private val maxDataReconnectAttempts = 10
+    // 前台网络切换（Wi‑Fi 与蜂窝之间）时立即重建连接，不等 ping 超时
+    private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
     @Volatile private var isInBackground = false  // Activity 是否在后台
     
     // 屏幕尺寸跟踪（用于检测折叠屏状态变化）
@@ -839,25 +840,19 @@ class MainActivity : AppCompatActivity() {
                 isInBackground = isInBackground,
                 isConnected = isWebSocketConnected,
                 isSmartSwitching = isSmartSwitching,
-                hasTargetDevice = deviceId != null,
-                reconnectAttempts = dataReconnectAttempts,
-                maxReconnectAttempts = maxDataReconnectAttempts
+                hasTargetDevice = deviceId != null
             )
         ) {
             if (isInBackground) {
                 Log.d("MainActivity", "💤 应用已进入后台，取消重连")
-            }
-            if (dataReconnectAttempts >= maxDataReconnectAttempts) {
-                Log.w("MainActivity", "🔄 数据通道重连已达最大次数 ($maxDataReconnectAttempts)，停止重连")
             }
             return
         }
 
         cancelPendingReconnect()
 
-        dataReconnectAttempts++
-        // 指数退避：2s, 4s, 8s, 16s... 最大 30s
-        val delay = minOf(2000L * (1L shl (dataReconnectAttempts - 1)), 30000L)
+        dataReconnectAttempts = minOf(dataReconnectAttempts + 1, 1000)
+        val delay = ReliabilityPolicy.reconnectDelayMs(dataReconnectAttempts)
 
         Log.d("MainActivity", "🔄 数据通道将在 ${delay}ms 后重连 (第 $dataReconnectAttempts 次)")
 
@@ -2564,6 +2559,7 @@ class MainActivity : AppCompatActivity() {
         hasAutoSwitchedThisResume = false  // 重置防重复标志
         
         Log.d("MainActivity", "▶️ onResume: isWarmStart=$isWarmStart")
+        startNetworkMonitoring()
 
         // 配对页会把新电脑写为「上次连接设备」。回到主界面时采用它，
         // 否则会用内存里的旧设备重连，并把旧 ID 写回覆盖新配对。
@@ -2668,6 +2664,7 @@ class MainActivity : AppCompatActivity() {
         Log.d("MainActivity", "💤 应用进入后台，断开所有连接")
         // 停止监控定时器
         stopConnectionMonitoring()
+        stopNetworkMonitoring()
         // 停止变暗倒计时
         stopDimTimer()
         clearPendingSend()
@@ -2681,6 +2678,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         cancelPendingReconnect()
         connectionCheckTimer?.cancel()
+        stopNetworkMonitoring()
         closeDataWebSocket("Activity destroyed")
         deliveryTimeoutHandler.removeCallbacksAndMessages(null)
         deliveryTimeouts.clear()
@@ -2707,6 +2705,47 @@ class MainActivity : AppCompatActivity() {
             }
         }, 30000, 60000) // 💡 优化：放缓检查频率（1分钟一次），优先信任 WebSocket 自身的重连机制
         Log.d("MainActivity", "✅ 定时监控已启动（每60秒安全兜底）")
+    }
+
+    /**
+     * 监听默认网络变化。注册后系统会立刻回调一次当前网络，那一次只记录不处理；
+     * 之后默认网络换了（例如 Wi‑Fi 断开改走蜂窝），旧连接绑在旧网络上已不可用，立即重建。
+     */
+    private fun startNetworkMonitoring() {
+        if (networkCallback != null) return
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            private var currentNetwork: android.net.Network? = null
+            override fun onAvailable(network: android.net.Network) {
+                val previous = currentNetwork
+                currentNetwork = network
+                if (previous == null || previous == network) return
+                runOnUiThread {
+                    if (isInBackground || deviceId == null || terminalConnectionError != null) return@runOnUiThread
+                    Log.i("MainActivity", "🌐 默认网络已切换，立即重建连接")
+                    dataReconnectAttempts = 0
+                    cancelPendingReconnect()
+                    reconnect()
+                }
+            }
+        }
+        try {
+            manager.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        } catch (e: Exception) {
+            Log.w("MainActivity", "注册网络监听失败", e)
+        }
+    }
+
+    private fun stopNetworkMonitoring() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        try {
+            (getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager)
+                ?.unregisterNetworkCallback(callback)
+        } catch (e: Exception) {
+            Log.w("MainActivity", "注销网络监听失败", e)
+        }
     }
 
     /**

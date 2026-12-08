@@ -30,13 +30,21 @@
 - 桌面端 `tauri.conf.json` 的 `identifier` 是 `com.nextype.app`，它决定本地配置目录（macOS 为 `~/Library/Application Support/com.nextype.app/`）。不要修改 `identifier`。
 - 排查「手机发了电脑没收到」时，先核对手机端发送的目标设备 ID 与电脑端当前设备 ID 是否一致，再查中继信任库。
 
+## 连接恢复
+
+四端断线后都持续重连、不设次数上限，间隔为 1、2、4、8 秒，之后固定 15 秒（手机端只在前台重连）。改动其中一端的节奏时同步其余几端。
+
+- 桌面端每 10 秒发一次心跳。超过 35 秒没收到服务端任何消息、心跳发送失败、或两次心跳之间系统时间走了 30 秒以上（说明电脑休眠过），都会立即重建连接。
+- iOS 回到前台或网络变化时，连接看似正常也会探测一次，3 秒内没有回应就重建；握手 10 秒内没完成注册也会放弃并重连。
+- Android 进后台时主动断开全部连接，回到前台重连；前台期间默认网络切换时立即重建连接。
+
 ## 构建
 
 - Mac 正式包：在 `NextypeMac/` 下执行 `bash build.sh`。签名身份通过环境变量 `APPLE_SIGNING_IDENTITY` 传入，脚本会签名并提交公证，公证凭据取自钥匙串里名为 `nextype-notary` 的 notarytool 配置（保存方法见 `NextypeMac/README.md`），不需要在命令行传密码；`tauri.conf.json` 里的 `signingIdentity` 为 `null`，直接运行 `npm run tauri build` 得不到正式签名包。
 - Android 装到真机：`cd NextypeAndroid && bash build-and-install.sh`，需要手机通过 USB 连接并开启 USB 调试。系统 Java 不可用时先执行 `export JAVA_HOME="$(brew --prefix openjdk@17)"`。
 - iOS：用 Xcode 打开 `NextypeApp/NextypeApp.xcodeproj`，最低系统版本 iOS 17。
 - 中继测试与端到端测试：`cd relay-server && npm test`，几秒内跑完，CI 每次提交都会执行。
-- iOS 真实 App 端到端测试：`bash test/e2e-app/run-ios.sh`，约两分钟。脚本会在名为 `Nextype-E2E` 的专用模拟器上安装 App，启动本地中继和脚本电脑端（`test/e2e-app/stub-desktop.js`），再用 Maestro 跑 `test/e2e-app/ios-flows/` 里的流程：配对、发送、失败回执、草稿恢复、电脑离线与恢复。运行期间本机 8444 和 8445 端口不能被占用。只在本机运行，未接入 CI。
+- iOS 真实 App 端到端测试：`bash test/e2e-app/run-ios.sh`，约两分钟。脚本会在名为 `Nextype-E2E` 的专用模拟器上安装 App，启动本地中继和脚本电脑端（`test/e2e-app/stub-desktop.js`），再用 Maestro 跑 `test/e2e-app/ios-flows/` 里的流程：配对、发送、失败回执、草稿恢复、电脑离线与恢复、中继停机后恢复。运行期间本机 8444 和 8445 端口不能被占用。只在本机运行，未接入 CI。
 - Android 真实 App 端到端测试：`bash test/e2e-app/run-android.sh`，约两分钟。脚本用 `-PnextypeE2eRelayUrl=ws://10.0.2.2:8444` 构建一份连本地中继的调试包，装到 Android 模拟器（没有运行中的模拟器时自动启动第一台 AVD），再用 Maestro 跑 `test/e2e-app/android-flows/` 里的流程。Maestro 在 Android 上不能输入中文，流程里的输入用英文，中文内容由脚本写进调试包的草稿存储后发送。Android 的提示是 Toast，流程不断言提示文字，只断言输入框内容和脚本电脑端实际收到的内容。运行期间本机 8444 和 8445 端口不能被占用。只在本机运行，未接入 CI。
 - Mac 真实应用端到端测试：`bash test/e2e-app/run-mac.sh`，首次构建约一分钟，之后几秒。脚本构建一份独立标识 `com.nextype.app.e2e` 的调试版应用，让它连本地中继（8446 端口），由脚本手机端完成配对、收发、失败回执，并验证应用重启后配对仍有效。只在本机运行，未接入 CI。
 - 桌面端测试模式（`src-tauri/src/utils/e2e.rs`）只在调试构建里生效，由环境变量 `NEXTYPE_E2E_DIR` 打开：设备身份和密钥存到该目录而不是系统凭据库，收到的内容写入 `received.jsonl` 而不是粘贴，并跳过辅助功能授权的重置。真实的按键粘贴和辅助功能授权不在自动化范围内，改动 `clipboard.rs` 的粘贴逻辑后仍需真机验证。

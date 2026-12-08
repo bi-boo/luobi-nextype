@@ -52,6 +52,7 @@ adb -s "$SERIAL" shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sle
 STUB_PID=""
 cleanup() {
     [ -n "$STUB_PID" ] && kill "$STUB_PID" 2>/dev/null || true
+    adb -s "$SERIAL" shell svc wifi enable >/dev/null 2>&1 || true
     # 只关闭本脚本自己启动的模拟器
     [ -n "$EMULATOR_PID" ] && adb -s "$SERIAL" emu kill >/dev/null 2>&1 || true
 }
@@ -140,5 +141,20 @@ expect_received "中文草稿：你好，落笔" "paste-enter"
 write_draft "排队用例：连上后自动发出"
 flow "08_未连上就发送"
 expect_received "排队用例：连上后自动发出" "paste-enter"
+
+# 中继停机 20 秒再恢复；App 期间一直在重连，恢复后应自己连回
+control "relay-down"
+sleep 20
+control "relay-up"
+flow "09_中继重启后恢复"
+expect_received "relay back" "paste-enter"
+
+# 关掉模拟器的 Wi‑Fi，默认网络切到蜂窝；App 应立即重建连接
+step "切换网络：关闭 Wi‑Fi"
+adb -s "$SERIAL" shell svc wifi disable
+sleep 3
+flow "10_切换网络后发送"
+adb -s "$SERIAL" shell svc wifi enable
+expect_received "after network switch" "paste-enter"
 
 printf '\n✅ Android 端到端测试全部通过\n'

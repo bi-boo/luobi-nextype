@@ -12,12 +12,19 @@ internal object ReliabilityPolicy {
         isInBackground: Boolean,
         isConnected: Boolean,
         isSmartSwitching: Boolean,
-        hasTargetDevice: Boolean,
-        reconnectAttempts: Int,
-        maxReconnectAttempts: Int
+        hasTargetDevice: Boolean
     ): Boolean {
-        return canReconnectNow(isInBackground, isConnected, isSmartSwitching, hasTargetDevice) &&
-            reconnectAttempts < maxReconnectAttempts
+        // 不设次数上限：App 在前台时一直重试，进后台后由 isInBackground 拦住
+        return canReconnectNow(isInBackground, isConnected, isSmartSwitching, hasTargetDevice)
+    }
+
+    /** 第 N 次重连前等待多久：1、2、4、8 秒，之后固定 15 秒。与桌面端和 iOS 的节奏一致。 */
+    fun reconnectDelayMs(attempt: Int): Long = when {
+        attempt <= 1 -> 1_000L
+        attempt == 2 -> 2_000L
+        attempt == 3 -> 4_000L
+        attempt == 4 -> 8_000L
+        else -> 15_000L
     }
 
     fun canReconnectNow(

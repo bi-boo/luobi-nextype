@@ -1,0 +1,11 @@
+# 中继停机一段时间后恢复：App 自己重连，点发送后发出
+appId: com.nextype.app
+---
+- tapOn:
+    id: "inputEditText"
+- inputText: "relay back"
+- tapOn:
+    id: "sendButton"
+- extendedWaitUntil:
+    notVisible: "relay back"
+    timeout: 25000

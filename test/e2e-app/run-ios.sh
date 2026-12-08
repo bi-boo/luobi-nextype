@@ -119,4 +119,11 @@ expect_received "离线用例" "paste-enter"
 flow "07_上滑松手不触发"
 expect_not_received "上滑用例"
 
+# 中继停机 20 秒再恢复；App 期间一直在重连，恢复后应自己连回
+control "relay-down"
+sleep 20
+control "relay-up"
+flow "08_中继重启后恢复"
+expect_received "上滑用例，中继恢复" "paste-enter"
+
 printf '\n✅ iOS 端到端测试全部通过\n'

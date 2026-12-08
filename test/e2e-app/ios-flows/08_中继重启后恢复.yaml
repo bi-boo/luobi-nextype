@@ -1,0 +1,8 @@
+# 中继停机一段时间后恢复：App 自己重连，输入框里的内容点发送后发出
+appId: com.nextype.app
+---
+- inputText: "，中继恢复"
+- tapOn: "发送"
+- extendedWaitUntil:
+    notVisible: ".*中继恢复.*"
+    timeout: 25000

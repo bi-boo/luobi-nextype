@@ -14,9 +14,7 @@ class ReliabilityPolicyTest {
                 isInBackground = true,
                 isConnected = false,
                 isSmartSwitching = false,
-                hasTargetDevice = true,
-                reconnectAttempts = 0,
-                maxReconnectAttempts = 10
+                hasTargetDevice = true
             )
         )
     }
@@ -28,11 +26,18 @@ class ReliabilityPolicyTest {
                 isInBackground = false,
                 isConnected = false,
                 isSmartSwitching = false,
-                hasTargetDevice = true,
-                reconnectAttempts = 0,
-                maxReconnectAttempts = 10
+                hasTargetDevice = true
             )
         )
+    }
+
+    @Test
+    fun `reconnect delay backs off to a cap and never stops`() {
+        assertEquals(
+            listOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 15_000L),
+            (1..6).map(ReliabilityPolicy::reconnectDelayMs)
+        )
+        assertEquals(15_000L, ReliabilityPolicy.reconnectDelayMs(Int.MAX_VALUE))
     }
 
     @Test

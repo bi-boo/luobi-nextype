@@ -1,0 +1,11 @@
+# Wi‑Fi 关闭、改走蜂窝网络后：App 立即重建连接，内容正常发出
+appId: com.nextype.app
+---
+- tapOn:
+    id: "inputEditText"
+- inputText: "after network switch"
+- tapOn:
+    id: "sendButton"
+- extendedWaitUntil:
+    notVisible: "after network switch"
+    timeout: 15000

@@ -3,7 +3,7 @@
 // 真实 App 端到端测试用的本地环境：
 // 在 127.0.0.1 上启动一台明文中继，再用脚本客户端扮演一台「电脑」。
 // 模拟器里的真实手机 App 连到这台中继，与脚本电脑配对、收发。
-// 测试脚本通过控制端口切换电脑的行为，并读取电脑实际收到的内容。
+// 测试脚本通过控制端口切换电脑的行为、让中继停机再恢复，并读取电脑实际收到的内容。
 //
 // 用法：node test/e2e-app/stub-desktop.js [中继端口=8444] [控制端口=8445]
 
@@ -27,13 +27,18 @@ const state = {
 
 async function main() {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'nextype-e2e-app-'));
-    const relay = await createApplication({
-        allowInsecure: true,
-        dataFile: path.join(directory, 'trust.json'),
-        backupDir: path.join(directory, 'backups'),
-        logger: { info() {}, warn() {}, error: console.error }
-    });
-    await relay.listen(RELAY_PORT, '127.0.0.1');
+    // 中继可以中途停机再启动；信任库在同一个文件里，重启后配对关系仍在
+    const startRelay = async () => {
+        const application = await createApplication({
+            allowInsecure: true,
+            dataFile: path.join(directory, 'trust.json'),
+            backupDir: path.join(directory, 'backups'),
+            logger: { info() {}, warn() {}, error: console.error }
+        });
+        await application.listen(RELAY_PORT, '127.0.0.1');
+        return application;
+    };
+    let relay = await startRelay();
 
     const desktop = ScriptedPeer.desktop(RELAY_PORT, { deviceName: 'E2E 测试电脑' });
     let generation = 0;
@@ -95,6 +100,16 @@ async function main() {
                 case '/online':
                     await serve();
                     return reply(200, { ok: true });
+                case '/relay-down':
+                    generation += 1;
+                    await desktop.disconnect();
+                    if (relay) await relay.close();
+                    relay = null;
+                    return reply(200, { ok: true });
+                case '/relay-up':
+                    if (!relay) relay = await startRelay();
+                    await serve();
+                    return reply(200, { ok: true });
                 case '/clear-received':
                     state.received = [];
                     return reply(200, { ok: true });
@@ -112,7 +127,7 @@ async function main() {
         control.close();
         generation += 1;
         await desktop.disconnect();
-        await relay.close();
+        if (relay) await relay.close();
         await fs.rm(directory, { recursive: true, force: true });
         process.exit(0);
     };

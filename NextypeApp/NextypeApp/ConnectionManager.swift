@@ -8,6 +8,7 @@
 
 import Combine
 import Foundation
+import Network
 import UIKit
 
 @MainActor
@@ -50,7 +51,9 @@ class ConnectionManager: NSObject, ObservableObject {
     private var heartbeatTimer: Timer?
     private var reconnectTimer: Timer?
     private var reconnectAttempts = 0
-    private let maxReconnectAttempts = 10
+    private var connectTimeoutWorkItem: DispatchWorkItem?
+    private let pathMonitor = NWPathMonitor()
+    private var lastNetworkSignature: String?
     private var terminalConnectionError: String?
 
     // MARK: - 回调
@@ -88,6 +91,37 @@ class ConnectionManager: NSObject, ObservableObject {
     private override init() {
         self.deviceName = UIDevice.current.name
         super.init()
+        startNetworkMonitoring()
+    }
+
+    /// 网络恢复或切换（Wi‑Fi 与蜂窝之间）时立即检查连接，不等心跳或重连计时器。
+    private func startNetworkMonitoring() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let satisfied = path.status == .satisfied
+            let interfaces = path.availableInterfaces.map(\.name).joined(separator: ",")
+            let signature = "\(satisfied)|\(interfaces)"
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                // 启动时的第一次回调只记录现状；之后网络真的变了才检查连接
+                let previous = self.lastNetworkSignature
+                self.lastNetworkSignature = signature
+                guard previous != nil, previous != signature, satisfied else { return }
+                self.checkAndReconnect()
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "com.nextype.app.network-monitor"))
+    }
+
+    /// 第 N 次重连前等待多久：1、2、4、8 秒，之后固定 15 秒，不设次数上限。
+    /// 与桌面端的重连节奏一致。
+    nonisolated static func reconnectDelay(attempt: Int) -> TimeInterval {
+        switch attempt {
+        case ...1: return 1
+        case 2: return 2
+        case 3: return 4
+        case 4: return 8
+        default: return 15
+        }
     }
 
     // MARK: - 连接管理
@@ -127,6 +161,16 @@ class ConnectionManager: NSObject, ObservableObject {
         webSocket = newWebSocket
         newWebSocket.resume()
         receiveMessage(on: newWebSocket)
+
+        // 握手可能在网络刚恢复时长时间挂起；10 秒内没完成注册就放弃这次尝试，走重连
+        connectTimeoutWorkItem?.cancel()
+        let connectTimeout = DispatchWorkItem { [weak self, weak newWebSocket] in
+            guard let self, let newWebSocket, self.webSocket === newWebSocket,
+                  !self.isRegistered else { return }
+            self.handleDisconnection(reason: "connect timeout", socket: newWebSocket)
+        }
+        connectTimeoutWorkItem = connectTimeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: connectTimeout)
     }
 
     /// 连接到指定设备
@@ -1245,17 +1289,11 @@ class ConnectionManager: NSObject, ObservableObject {
 
         guard terminalConnectionError == nil else { return }
 
-        guard reconnectAttempts < maxReconnectAttempts else {
-            #if DEBUG
-            print("❌ [重连] 达到最大次数")
-            #endif
-            return
-        }
-
-        reconnectAttempts += 1
-        let delay = min(pow(1.5, Double(reconnectAttempts)), 30.0)
+        // 不设次数上限：App 在前台时一直重试，进后台后系统会暂停计时器
+        reconnectAttempts = min(reconnectAttempts + 1, 1000)
+        let delay = Self.reconnectDelay(attempt: reconnectAttempts)
         #if DEBUG
-        print("🔄 [重连] \(String(format: "%.1f", delay))s 后重试 (\(reconnectAttempts)/\(maxReconnectAttempts))")
+        print("🔄 [重连] \(delay)s 后重试（第 \(reconnectAttempts) 次）")
         #endif
 
         reconnectTimer?.invalidate()
@@ -1272,14 +1310,38 @@ class ConnectionManager: NSObject, ObservableObject {
         reconnectAttempts = 0
     }
 
-    /// 检查连接状态，断开时自动重连
+    /// 回到前台或网络变化时调用：断开则立即重连；看似连着则探测一次，
+    /// 3 秒内没有回应就当作连接已死并立即重建。
+    /// App 在后台被挂起后，连接通常已被对端丢弃，但本地状态仍是「已连接」。
     func checkAndReconnect() {
-        if connectionState == .disconnected, terminalConnectionError == nil {
+        guard terminalConnectionError == nil else { return }
+        switch connectionState {
+        case .disconnected:
             #if DEBUG
             print("🔄 [连接] 检测到断开，重连中...")
             #endif
-            reconnectAttempts = 0
+            stopReconnectTimer()
             connect()
+        case .connecting:
+            break
+        case .connected:
+            guard let socket = webSocket else { return }
+            let probe = LivenessProbe()
+            let reconnectIfDead: (String) -> Void = { [weak self, weak socket] reason in
+                guard let self, let socket, self.webSocket === socket else { return }
+                self.handleDisconnection(reason: reason, socket: socket)
+                self.stopReconnectTimer()
+                self.connect()
+            }
+            socket.sendPing { error in
+                Task { @MainActor in
+                    probe.answered = true
+                    if error != nil { reconnectIfDead("probe failed") }
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                if !probe.answered { reconnectIfDead("probe timeout") }
+            }
         }
     }
 }
@@ -1434,4 +1496,10 @@ struct RemoteMac: Identifiable {
         self.online = online
         self.encryptionKey = encryptionKey
     }
+}
+
+/// 前台探测的结果标记，只在主线程读写。
+@MainActor
+private final class LivenessProbe {
+    var answered = false
 }
