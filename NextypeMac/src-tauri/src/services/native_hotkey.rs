@@ -342,11 +342,8 @@ fn parse_accelerator(accelerator: &str) -> Option<(ModifierState, Option<u16>)> 
             "Shift" => modifiers.shift = true,
             "CommandOrControl" => modifiers.meta = true,
             key_name => {
-                if let Some(kc) = name_to_keycode(key_name) {
-                    keycode = Some(kc);
-                } else {
-                    return None; // 无效键名
-                }
+                // 无效键名直接返回 None
+                keycode = Some(name_to_keycode(key_name)?);
             }
         }
     }

@@ -477,7 +477,8 @@ fn match_coordinates(
 ) -> Option<(i32, i32)> {
     let config_list = if let Some(arr) = coordinates.as_array() {
         arr.clone()
-    } else if let Some(obj) = coordinates.as_object() {
+    } else {
+        let obj = coordinates.as_object()?;
         let mut list = Vec::new();
         if let Some(f) = obj.get("folded") {
             list.push(f.clone());
@@ -486,8 +487,6 @@ fn match_coordinates(
             list.push(u.clone());
         }
         list
-    } else {
-        return None;
     };
 
     if config_list.is_empty() {

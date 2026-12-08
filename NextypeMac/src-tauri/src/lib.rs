@@ -494,11 +494,12 @@ pub fn run() {
                 }
                 // 点击 Dock 图标时打开偏好设置窗口
                 #[cfg(target_os = "macos")]
-                tauri::RunEvent::Reopen { has_visible_windows, .. } => {
-                    if !has_visible_windows {
-                        if let Err(e) = services::tray::create_preferences_window(app_handle, None) {
-                            tracing::error!("点击 Dock 图标打开偏好设置失败: {}", e);
-                        }
+                tauri::RunEvent::Reopen {
+                    has_visible_windows: false,
+                    ..
+                } => {
+                    if let Err(e) = services::tray::create_preferences_window(app_handle, None) {
+                        tracing::error!("点击 Dock 图标打开偏好设置失败: {}", e);
                     }
                 }
                 _ => {}

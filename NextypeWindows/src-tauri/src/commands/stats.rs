@@ -162,7 +162,7 @@ fn migrate_bytes_to_chars(stats: &mut Statistics) {
     stats.total_chars = (stats.total_chars as f64 * BYTES_TO_CHARS_RATIO) as usize;
 
     // 修正每日历史记录
-    for (_, record) in stats.daily_history.iter_mut() {
+    for record in stats.daily_history.values_mut() {
         record.chars = (record.chars as f64 * BYTES_TO_CHARS_RATIO) as usize;
     }
 

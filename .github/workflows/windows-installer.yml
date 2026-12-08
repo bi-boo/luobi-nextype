@@ -1,7 +1,7 @@
 name: Windows installer
 
 # 手动触发：按指定的 tag 或提交构建未签名的 Windows 安装包，并保存为构建产物。
-# 产物由维护者下载后作为补充附件上传到对应的 GitHub Release。
+# 产物由 scripts/release-windows.sh 下载、核对后作为补充附件上传到对应的 GitHub Release。
 on:
   workflow_dispatch:
     inputs:

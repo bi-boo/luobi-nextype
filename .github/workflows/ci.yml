@@ -127,7 +127,7 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           # 默认会安装已废弃的 tools 包并导致 sdkmanager 失败
           packages: platform-tools
