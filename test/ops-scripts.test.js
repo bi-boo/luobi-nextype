@@ -8,11 +8,16 @@ const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
+// 版本号取自仓库当前值，升版本时不用改测试
+const RELEASE = require('../website/version.json');
+const VERSION = RELEASE.version;
+const BUILD = String(RELEASE.buildNumber);
+const TAG = `v${VERSION}`;
 
 async function createReleaseFixture(t) {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'nextype-release-test-'));
     const binDir = path.join(root, 'bin');
-    const version = '2.0.0';
+    const version = VERSION;
     const sourceCommit = 'd'.repeat(40);
     const previousCommit = 'e'.repeat(40);
     const macDmg = path.join(root, `Nextype_${version}_aarch64.dmg`);
@@ -36,7 +41,7 @@ async function createReleaseFixture(t) {
     await fsp.writeFile(androidApk, 'apk', 'utf8');
     const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.nextype.app</string><key>CFBundleShortVersionString</key><string>${version}</string><key>CFBundleVersion</key><string>20000</string><key>NextypeSourceCommit</key><string>${sourceCommit}</string></dict></plist>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.nextype.app</string><key>CFBundleShortVersionString</key><string>${version}</string><key>CFBundleVersion</key><string>${BUILD}</string><key>NextypeSourceCommit</key><string>${sourceCommit}</string></dict></plist>
 `;
     await fsp.writeFile(macPlist, plist, 'utf8');
     const iosRoot = path.join(root, 'ios-fixture');
@@ -114,7 +119,7 @@ case "$1" in
             tag_commit="$FAKE_SOURCE_COMMIT"
           fi
         fi
-        if [ -n "$tag_commit" ]; then printf '%s\\trefs/tags/v2.0.0\\n' "$tag_commit"; fi
+        if [ -n "$tag_commit" ]; then printf '%s\\trefs/tags/${TAG}\\n' "$tag_commit"; fi
         ;;
     esac
     ;;
@@ -157,7 +162,7 @@ if [ "$1" = "api" ]; then
         printf '501\\t%s\\tmain\\tpush\\tcompleted\\tsuccess\\t.github/workflows/ci.yml\\n' "$FAKE_SOURCE_COMMIT"
       fi
       ;;
-    *git/ref/tags/v2.0.0*)
+    *git/ref/tags/${TAG}*)
       printf 'commit\\t%s\\n' "$FAKE_SOURCE_COMMIT"
       ;;
     *git/ref/tags/v1.0.2*)
@@ -168,14 +173,14 @@ if [ "$1" = "api" ]; then
       ;;
   esac
 fi
-if [ "$1 $2 $3" = "release edit v2.0.0" ] && [ "\${GH_FAIL_PUBLISH:-0}" = "1" ] && [ ! -e "$GH_PUBLISH_FAILURE_MARKER" ]; then
+if [ "$1 $2 $3" = "release edit ${TAG}" ] && [ "\${GH_FAIL_PUBLISH:-0}" = "1" ] && [ ! -e "$GH_PUBLISH_FAILURE_MARKER" ]; then
   : > "$GH_PUBLISH_FAILURE_MARKER"
   exit 43
 fi
 if [ "$1 $2" = "release edit" ]; then
   for argument in "$@"; do
     if [ "$argument" = '--latest' ]; then printf '%s\\n' "$3" > "$GH_STATE"; fi
-    if [ "$3" = "v2.0.0" ] && [ "$argument" = '--draft=false' ]; then : > "$TAG_LOOKUP_MARKER"; fi
+    if [ "$3" = "${TAG}" ] && [ "$argument" = '--draft=false' ]; then : > "$TAG_LOOKUP_MARKER"; fi
   done
 fi
 exit 0
@@ -226,7 +231,7 @@ printf '%s\\n' 'fixture profile' > "$output"
 `, { mode: 0o755 });
     await fsp.writeFile(path.join(binDir, 'plutil'), `#!/bin/sh
 if [ "$1" = '-convert' ]; then
-  printf '{"CFBundleIdentifier":"com.nextype.app","CFBundleShortVersionString":"${version}","CFBundleVersion":"20000","NextypeSourceCommit":"${sourceCommit}"}\\n'
+  printf '{"CFBundleIdentifier":"com.nextype.app","CFBundleShortVersionString":"${version}","CFBundleVersion":"${BUILD}","NextypeSourceCommit":"${sourceCommit}"}\\n'
   exit 0
 fi
 if [ "$1" = '-extract' ]; then
@@ -243,7 +248,7 @@ exit 1
 `, { mode: 0o755 });
     await fsp.writeFile(path.join(binDir, 'aapt'), `#!/bin/sh
 if [ "$2" = 'badging' ]; then
-  printf "package: name='com.nextype.app' versionCode='%s' versionName='%s'\\n" "\${APK_BUILD:-20000}" "\${APK_VERSION:-${version}}"
+  printf "package: name='com.nextype.app' versionCode='%s' versionName='%s'\\n" "\${APK_BUILD:-${BUILD}}" "\${APK_VERSION:-${version}}"
 else
   printf '    E: meta-data\\n'
   printf '      A: android:name(0x01010003)="com.nextype.sourceCommit" (Raw: "com.nextype.sourceCommit")\\n'
@@ -320,9 +325,9 @@ test('release creates a versioned release before atomically switching latest', a
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const commands = (await fsp.readFile(fixture.ghLog, 'utf8')).trim().split('\n');
     assert.equal(commands.some(line => line.includes('actions/workflows/ci.yml/runs')), true);
-    assert.equal(commands.some(line => line.startsWith('release view v2.0.0 ')), true);
-    const createIndex = commands.findIndex((line) => line.startsWith('release create v2.0.0 '));
-    const latestIndex = commands.findIndex((line) => line.startsWith('release edit v2.0.0 '));
+    assert.equal(commands.some(line => line.startsWith(`release view ${TAG} `)), true);
+    const createIndex = commands.findIndex((line) => line.startsWith(`release create ${TAG} `));
+    const latestIndex = commands.findIndex((line) => line.startsWith(`release edit ${TAG} `));
     assert.notEqual(createIndex, -1);
     assert.notEqual(latestIndex, -1);
     assert.ok(createIndex < latestIndex, commands.join('\n'));
@@ -393,7 +398,7 @@ test('release reconciles a draft that was remotely created despite a failed comm
     assert.match(result.stderr, /核对远端是否已实际创建/);
     assert.equal((await fsp.readFile(fixture.ghState, 'utf8')).trim(), 'v1.0.2');
     const commands = (await fsp.readFile(fixture.ghLog, 'utf8')).trim().split('\n');
-    assert.equal(commands.some(line => line.includes('release edit v2.0.0') && line.includes('--draft=true')), true);
+    assert.equal(commands.some(line => line.includes(`release edit ${TAG}`) && line.includes('--draft=true')), true);
 });
 
 test('release restores the previous latest when publication fails after draft creation', async (t) => {
@@ -404,7 +409,7 @@ test('release restores the previous latest when publication fails after draft cr
     assert.match(result.stderr, /立即恢复上一版 v1\.0\.2/);
     assert.equal((await fsp.readFile(fixture.ghState, 'utf8')).trim(), 'v1.0.2');
     const commands = (await fsp.readFile(fixture.ghLog, 'utf8')).trim().split('\n');
-    assert.equal(commands.some(line => line.includes('release edit v2.0.0') && line.includes('--draft=true')), true);
+    assert.equal(commands.some(line => line.includes(`release edit ${TAG}`) && line.includes('--draft=true')), true);
     assert.equal(commands.some(line => line.includes('release edit v1.0.2') && line.includes('--latest')), true);
 });
 
@@ -417,7 +422,7 @@ test('release verifies the previous tag before restoring latest after a final ta
     assert.doesNotMatch(result.stderr, /受保护的自动恢复未完成/);
     assert.equal((await fsp.readFile(fixture.ghState, 'utf8')).trim(), 'v1.0.2');
     const commands = (await fsp.readFile(fixture.ghLog, 'utf8')).trim().split('\n');
-    assert.equal(commands.some(line => line.includes('release edit v2.0.0') && line.includes('--draft=true')), true);
+    assert.equal(commands.some(line => line.includes(`release edit ${TAG}`) && line.includes('--draft=true')), true);
     assert.equal(commands.some(line => line.includes('release edit v1.0.2') && line.includes('--latest')), true);
     assert.equal(commands.at(-1), 'api repos/example/nextype/releases/latest --jq .tag_name');
 });
@@ -429,7 +434,7 @@ test('release refuses to publish a draft whose target differs from the release c
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /Draft 的状态或目标提交与发布提交不一致/);
     const commands = (await fsp.readFile(fixture.ghLog, 'utf8')).trim().split('\n');
-    assert.equal(commands.some(line => line.includes('release edit v2.0.0') && line.includes('--draft=false')), false);
+    assert.equal(commands.some(line => line.includes(`release edit ${TAG}`) && line.includes('--draft=false')), false);
 });
 
 test('release refuses to overwrite an existing versioned release', async (t) => {
@@ -439,7 +444,7 @@ test('release refuses to overwrite an existing versioned release', async (t) => 
     assert.notEqual(result.status, 0);
     const commands = (await fsp.readFile(fixture.ghLog, 'utf8')).trim().split('\n');
     assert.equal(commands.some(line => line.includes('actions/workflows/ci.yml/runs')), true);
-    assert.equal(commands.filter(line => line.startsWith('release view v2.0.0 ')).length, 1);
+    assert.equal(commands.filter(line => line.startsWith(`release view ${TAG} `)).length, 1);
     assert.equal(commands.some(line => line.startsWith('release create ')), false);
 });
 
@@ -452,7 +457,7 @@ test('release refuses to reuse a pre-existing remote tag', async (t) => {
         0,
         `${result.stderr}\n${result.stdout}\n${await fsp.readFile(fixture.gitLog, 'utf8')}`
     );
-    assert.match(result.stderr, /远端 tag v2\.0\.0 已存在/);
+    assert.ok(result.stderr.includes(`远端 tag ${TAG} 已存在`), result.stderr);
     const commands = (await fsp.readFile(fixture.ghLog, 'utf8')).trim().split('\n');
     assert.equal(commands.some(line => line.startsWith('release create ')), false);
 });
@@ -544,7 +549,7 @@ test('relay deployment has staging, locked install, health check, and rollback c
 });
 
 test('all distributable components use the same release version', () => {
-    const result = spawnSync('node', ['scripts/version-contract.js', 'check', '2.0.0'], {
+    const result = spawnSync('node', ['scripts/version-contract.js', 'check', VERSION], {
         cwd: PROJECT_ROOT,
         encoding: 'utf8'
     });
@@ -743,7 +748,7 @@ test('website offers Mac, Windows and Android downloads and points iOS to a sour
     assert.doesNotMatch(html, /tree\/main\/NextypeWindows/);
     assert.match(html, /releases\/latest" class="dl-btn">\s*<svg[^>]*>.*<\/svg>\s*<span class="dl-platform">Windows<\/span>/);
     assert.equal(appStore.appStoreUrl, '');
-    assert.equal(release.version, '2.0.0');
+    assert.match(release.version, /^\d+\.\d+\.\d+$/);
     assert.equal(release.minVersion, '2.0.0');
     assert.equal(release.downloadUrl, 'https://github.com/bi-boo/luobi-nextype/releases/latest');
 });
