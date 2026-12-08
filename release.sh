@@ -71,8 +71,10 @@ if [ "$CHECK_ONLY" != "true" ]; then
     fi
     RELEASE_COMMIT="$HEAD_COMMIT"
 
+    # 不在服务端按 status 过滤：GitHub 对刚结束的运行，按状态过滤的列表可能长时间查不到。
+    # 取该提交的全部运行，由下面的 awk 判断最新一次是否已完成且成功。
     WORKFLOW_RUNS="$(gh api -H 'Accept: application/vnd.github+json' \
-        "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$RELEASE_COMMIT&status=completed&per_page=100" \
+        "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$RELEASE_COMMIT&per_page=100" \
         --jq '.workflow_runs[] | [.id, .head_sha, .head_branch, .event, .status, (.conclusion // ""), .path] | @tsv')"
     if ! printf '%s\n' "$WORKFLOW_RUNS" | awk -F '\t' -v commit="$RELEASE_COMMIT" \
         '$1 + 0 >= latest + 0 { latest = $1; sha = $2; branch = $3; event = $4; status = $5; conclusion = $6; path = $7; found = 1 }
