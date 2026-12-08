@@ -223,6 +223,23 @@ class SettingsActivity : AppCompatActivity() {
             startActivity(intent)
         }
 
+        // 有新版本时显示一行提示，点击后用浏览器打开下载页；没有新版本或检查失败时这一行不出现
+        val updateButton = findViewById<LinearLayout>(R.id.updateButton)
+        updateButton.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(UpdateChecker.RELEASES_URL)))
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(this, "无法打开浏览器", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        UpdateChecker.check(BuildConfig.VERSION_NAME) { latest ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                findViewById<TextView>(R.id.updateLabel).text = "有新版本 $latest，点击下载"
+                updateButton.visibility = android.view.View.VISIBLE
+            }
+        }
+
         // 辅助功能入口
         findViewById<LinearLayout>(R.id.accessibilityButton).setOnClickListener {
             val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)

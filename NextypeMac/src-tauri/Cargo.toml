@@ -66,6 +66,9 @@ chrono = "0.4"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
+# 检查更新（只在打开设置窗口时请求官网的 version.json）
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json"] }
+
 # 工具
 once_cell = "1"
 parking_lot = "0.12"

@@ -523,6 +523,41 @@
                     android:importantForAccessibility="no" />
             </LinearLayout>
 
+            <!-- ========== 新版本提示：只在官网公布了更新的版本时显示 ========== -->
+            <LinearLayout
+                android:id="@+id/updateButton"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:orientation="horizontal"
+                android:background="@drawable/bg_card"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:gravity="center_vertical"
+                android:layout_marginTop="@dimen/spacing_md"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/updateLabel"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/accent" />
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_back"
+                    android:rotation="180"
+                    android:alpha="0.5"
+                    android:contentDescription="@null"
+                    android:importantForAccessibility="no" />
+            </LinearLayout>
+
         </LinearLayout>
     </ScrollView>
 

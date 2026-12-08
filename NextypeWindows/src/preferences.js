@@ -640,6 +640,20 @@ function initializePreferences() {
         }
     })();
 
+    // 有新版本时把「检查更新」这一行改成提示；没有新版本或检查失败都保持原样，不弹窗
+    (async () => {
+        try {
+            const info = await invoke('check_for_update');
+            if (!info || !info.hasUpdate) return;
+            const label = document.getElementById('updateLabel');
+            label.textContent = `有新版本 ${info.latestVersion}，点击下载`;
+            label.style.fontWeight = '600';
+            label.style.color = 'var(--accent)';
+        } catch (e) {
+            console.warn('检查更新失败:', e);
+        }
+    })();
+
     // Tab Switching from Main Process
     listen('switch-tab', (e) => {
         const tabId = e.payload;

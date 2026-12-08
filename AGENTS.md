@@ -38,6 +38,10 @@
 - iOS 回到前台或网络变化时，连接看似正常也会探测一次，3 秒内没有回应就重建；握手 10 秒内没完成注册也会放弃并重连。
 - Android 进后台时主动断开全部连接，回到前台重连；前台期间默认网络切换时立即重建连接。
 
+## 版本更新提示
+
+官网的 `website/version.json` 是各端判断有没有新版本的唯一来源，发版时由 `bump-version.sh` 更新。桌面端和 Android 只在用户打开设置时请求一次，有更新就在设置里显示一行可点的提示（桌面端在「关于」页，Android 在设置页底部），不弹窗、不在后台检查。下载地址固定为 GitHub Releases，不取自 `version.json`。iOS 没有分发渠道，不做提示。
+
 ## 构建
 
 - Mac 正式包：在 `NextypeMac/` 下执行 `bash build.sh`。签名身份通过环境变量 `APPLE_SIGNING_IDENTITY` 传入，脚本会签名并提交公证，公证凭据取自钥匙串里名为 `nextype-notary` 的 notarytool 配置（保存方法见 `NextypeMac/README.md`），不需要在命令行传密码；`tauri.conf.json` 里的 `signingIdentity` 为 `null`，直接运行 `npm run tauri build` 得不到正式签名包。

@@ -409,6 +409,7 @@ pub fn run() {
             commands::stop_hotkey_recording,
             // 应用信息命令
             commands::get_app_version,
+            commands::check_for_update,
             commands::get_app_name,
             commands::get_build_info,
         ])
