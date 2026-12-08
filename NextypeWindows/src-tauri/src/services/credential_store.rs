@@ -1,5 +1,49 @@
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
 const SERVICE: &str = "com.nextype.desktop.relay.v2";
 const AUTH_TOKEN_ACCOUNT: &str = "device-auth-token";
+
+/// 进程内的凭据缓存：每个凭据项在一次运行中最多访问系统凭据库一次。
+///
+/// 设备令牌在每次重连时都要用，配对密钥在每条消息上都要用。不缓存的话，
+/// macOS 用户在钥匙串弹窗里点「允许」（而不是「始终允许」）后，下一次读取还会再弹。
+/// 读取失败不缓存，下次调用会重试；「不存在」会缓存，写入和删除同步更新缓存。
+struct SecretCache {
+    entries: Mutex<HashMap<String, Option<String>>>,
+}
+
+impl SecretCache {
+    fn new() -> Self {
+        Self {
+            entries: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// 读取期间持有锁：并发读取排队进行，系统授权弹窗不会同时弹出多个。
+    fn get_or_load(
+        &self,
+        account: &str,
+        load: impl FnOnce() -> Result<Option<String>, String>,
+    ) -> Result<Option<String>, String> {
+        let mut entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(cached) = entries.get(account) {
+            return Ok(cached.clone());
+        }
+        let loaded = load()?;
+        entries.insert(account.to_string(), loaded.clone());
+        Ok(loaded)
+    }
+
+    fn store(&self, account: &str, value: Option<String>) {
+        self.entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(account.to_string(), value);
+    }
+}
+
+static CACHE: LazyLock<SecretCache> = LazyLock::new(SecretCache::new);
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn entry(account: &str) -> Result<keyring::Entry, String> {
@@ -12,11 +56,11 @@ pub fn get_secret(account: &str) -> Result<Option<String>, String> {
     }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
-        match entry(account)?.get_password() {
+        CACHE.get_or_load(account, || match entry(account)?.get_password() {
             Ok(secret) => Ok(Some(secret)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(error) => Err(error.to_string()),
-        }
+        })
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
@@ -36,7 +80,9 @@ pub fn set_secret(account: &str, secret: &str) -> Result<(), String> {
     {
         entry(account)?
             .set_password(secret)
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        CACHE.store(account, Some(secret.to_string()));
+        Ok(())
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
@@ -52,7 +98,10 @@ pub fn delete_secret(account: &str) -> Result<(), String> {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         match entry(account)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Ok(()) | Err(keyring::Error::NoEntry) => {
+                CACHE.store(account, None);
+                Ok(())
+            }
             Err(error) => Err(error.to_string()),
         }
     }
@@ -114,4 +163,48 @@ pub fn backup_legacy_peer_key(device_id: &str, key: &str) -> Result<(), String> 
         set_secret(&account, key)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SecretCache;
+    use std::cell::Cell;
+
+    #[test]
+    fn each_account_hits_the_system_store_at_most_once() {
+        let cache = SecretCache::new();
+        let loads = Cell::new(0);
+        let load = || {
+            loads.set(loads.get() + 1);
+            Ok(Some("secret".to_string()))
+        };
+        assert_eq!(cache.get_or_load("token", load).unwrap().as_deref(), Some("secret"));
+        assert_eq!(cache.get_or_load("token", load).unwrap().as_deref(), Some("secret"));
+        assert_eq!(loads.get(), 1);
+
+        // 「不存在」也缓存；另一个凭据项各自读取一次
+        assert_eq!(cache.get_or_load("missing", || Ok(None)).unwrap(), None);
+        assert_eq!(
+            cache.get_or_load("missing", || panic!("不应再次访问系统凭据库")).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn failed_reads_are_retried_and_writes_update_the_cache() {
+        let cache = SecretCache::new();
+        assert!(cache.get_or_load("token", || Err("用户拒绝".to_string())).is_err());
+        assert_eq!(
+            cache.get_or_load("token", || Ok(Some("after-retry".to_string()))).unwrap().as_deref(),
+            Some("after-retry")
+        );
+
+        cache.store("token", Some("rotated".to_string()));
+        assert_eq!(
+            cache.get_or_load("token", || panic!("写入后应直接命中缓存")).unwrap().as_deref(),
+            Some("rotated")
+        );
+        cache.store("token", None);
+        assert_eq!(cache.get_or_load("token", || panic!("删除后应直接命中缓存")).unwrap(), None);
+    }
 }

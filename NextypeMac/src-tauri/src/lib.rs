@@ -348,6 +348,14 @@ pub fn run() {
                         let _ = store.save();
                     }
 
+                    // 文件变了不等于授权失效：正式签名的版本更新后系统会保留授权，
+                    // 这时重置只会逼用户重新勾选。只有确实已经失去授权（常见于未正式签名的
+                    // 构建被覆盖后，设置里开关还开着但实际无效）才清掉旧条目重新申请。
+                    if need_reset && services::clipboard::has_accessibility_permission() {
+                        need_reset = false;
+                        tracing::info!("可执行文件已变更，但辅助功能授权仍然有效，保留授权");
+                    }
+
                     if need_reset {
                         // 清除旧条目
                         let _ = std::process::Command::new("tccutil")
