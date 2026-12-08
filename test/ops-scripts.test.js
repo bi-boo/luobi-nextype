@@ -146,6 +146,11 @@ if [ "$1 $2" = "release view" ]; then
   fi
   exit 1
 fi
+if [ "$1 $2" = "release delete" ]; then
+  if [ "\${GH_FAIL_DELETE:-0}" = "1" ]; then exit 45; fi
+  rm -f "$GH_RELEASE_CREATED"
+  exit 0
+fi
 if [ "$1 $2" = "release create" ] && [ "\${GH_FAIL_CREATE:-0}" = "1" ]; then
   exit 42
 fi
@@ -163,6 +168,8 @@ if [ "$1" = "api" ]; then
       fi
       ;;
     *git/ref/tags/${TAG}*)
+      # 与 GitHub 的真实行为一致：Draft 阶段没有 tag，查询返回 404。
+      if [ ! -e "$TAG_LOOKUP_MARKER" ]; then exit 1; fi
       printf 'commit\\t%s\\n' "$FAKE_SOURCE_COMMIT"
       ;;
     *git/ref/tags/v1.0.2*)
@@ -396,9 +403,23 @@ test('release reconciles a draft that was remotely created despite a failed comm
 
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /核对远端是否已实际创建/);
-    assert.equal((await fsp.readFile(fixture.ghState, 'utf8')).trim(), 'v1.0.2');
     const commands = (await fsp.readFile(fixture.ghLog, 'utf8')).trim().split('\n');
-    assert.equal(commands.some(line => line.includes(`release edit ${TAG}`) && line.includes('--draft=true')), true);
+    // Draft 从未公开，latest 没有被动过，不需要也不应该执行任何 release edit
+    assert.equal(commands.some(line => line.startsWith('release edit ')), false);
+    assert.equal(commands.includes(`release delete ${TAG} --repo example/nextype --yes`), true);
+    assert.match(result.stderr, /已删除未公开的不完整 Draft/);
+    assert.doesNotMatch(result.stderr, /自动回滚失败/);
+    await assert.rejects(fsp.access(fixture.ghReleaseCreated));
+});
+
+test('release asks for manual cleanup when the incomplete draft cannot be deleted', async (t) => {
+    const fixture = await createReleaseFixture(t);
+    const result = runRelease(fixture, { GH_FAIL_CREATE_AFTER_CREATE: '1', GH_FAIL_DELETE: '1' });
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /未能删除不完整的 Draft/);
+    const commands = (await fsp.readFile(fixture.ghLog, 'utf8')).trim().split('\n');
+    assert.equal(commands.some(line => line.startsWith('release edit ')), false);
 });
 
 test('release restores the previous latest when publication fails after draft creation', async (t) => {

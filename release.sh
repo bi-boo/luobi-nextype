@@ -340,7 +340,18 @@ gh release create "$TAG" \
 if [ "$CREATE_STATUS" -ne 0 ]; then
     echo "❌ GitHub Draft 创建命令失败，正在核对远端是否已实际创建" >&2
     if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-        if ! NEXTYPE_ROLLBACK_CONFIRM="$TAG->$PREVIOUS_LATEST_TAG" \
+        FAILED_DRAFT_STATE="$(gh release view "$TAG" --repo "$REPO" \
+            --json isDraft,targetCommitish --jq '"\(.isDraft)\t\(.targetCommitish)"' 2>/dev/null || true)"
+        if [ "$FAILED_DRAFT_STATE" = "$(printf 'true\t%s' "$RELEASE_COMMIT")" ]; then
+            # 这份 Draft 由本次运行创建、从未公开，附件可能不全。
+            # 删除它（此时还没有 tag），修复原因后可以用同一版本号重跑。
+            if gh release delete "$TAG" --repo "$REPO" --yes >/dev/null 2>&1 \
+                && ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+                echo "🧹 已删除未公开的不完整 Draft，latest 仍是 ${PREVIOUS_LATEST_TAG}，可直接重跑" >&2
+            else
+                echo "🚨 未能删除不完整的 Draft，请在 GitHub Release 页面手工删除后重跑" >&2
+            fi
+        elif ! NEXTYPE_ROLLBACK_CONFIRM="$TAG->$PREVIOUS_LATEST_TAG" \
             bash scripts/rollback-release.sh "$ROLLBACK_MANIFEST"; then
             echo "🚨 Draft 创建结果不确定且自动回滚失败，请立即检查 GitHub Release" >&2
         fi

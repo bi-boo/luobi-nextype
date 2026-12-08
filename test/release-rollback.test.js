@@ -28,9 +28,12 @@ async function fixture(t) {
     }, null, 2)}\n`);
     await fsp.writeFile(path.join(bin, 'gh'), `#!/bin/sh
 printf '%s\\n' "$*" >> "$GH_LOG"
+if [ "$1 $2 $3" = 'release view v2.0.0' ]; then
+  printf '%s\\t%s\\n' "\${GH_FAILED_DRAFT:-false}" "\${GH_FAILED_COMMIT:-${'d'.repeat(40)}}"
+fi
 if [ "$1" = 'api' ]; then
   case "$*" in
-    *git/ref/tags/v2.0.0*) printf 'commit\\t%s\\n' "\${GH_FAILED_COMMIT:-${'d'.repeat(40)}}" ;;
+    *git/ref/tags/v2.0.0*) if [ "\${GH_FAILED_DRAFT:-false}" = 'true' ]; then exit 1; fi; printf 'commit\\t%s\\n' "\${GH_FAILED_COMMIT:-${'d'.repeat(40)}}" ;;
     *git/ref/tags/v1.0.2*) printf 'commit\\t%s\\n' "\${GH_PREVIOUS_COMMIT:-${'e'.repeat(40)}}" ;;
     *) printf '%s\\n' "\${GH_LATEST:-v1.0.2}" ;;
   esac
@@ -102,4 +105,29 @@ test('GitHub latest 回滚拒绝已被移动的上一版 tag', async (t) => {
     assert.match(result.stderr, /远端 v1\.0\.2 的目标提交与回滚清单不一致/);
     const commands = (await fsp.readFile(current.log, 'utf8')).trim().split('\n');
     assert.equal(commands.some(line => line.startsWith('release edit ')), false);
+});
+
+test('失败版本仍是 Draft、尚无 tag 时，按 Draft 的目标提交核对并完成回滚', async (t) => {
+    const current = await fixture(t);
+    const result = runRollback(current, {
+        NEXTYPE_ROLLBACK_CONFIRM: 'v2.0.0->v1.0.2',
+        GH_FAILED_DRAFT: 'true'
+    });
+
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const commands = (await fsp.readFile(current.log, 'utf8')).trim().split('\n');
+    assert.equal(commands.some(line => line.includes('git/ref/tags/v2.0.0')), false);
+    assert.equal(commands.some(line => line.startsWith('release edit v1.0.2 ')), true);
+});
+
+test('Draft 的目标提交与清单不一致时拒绝回滚', async (t) => {
+    const current = await fixture(t);
+    const result = runRollback(current, {
+        NEXTYPE_ROLLBACK_CONFIRM: 'v2.0.0->v1.0.2',
+        GH_FAILED_DRAFT: 'true',
+        GH_FAILED_COMMIT: 'c'.repeat(40)
+    });
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /远端 v2\.0\.0 的目标提交与回滚清单不一致/);
 });

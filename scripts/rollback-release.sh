@@ -109,9 +109,16 @@ if [ "${NEXTYPE_ROLLBACK_CONFIRM:-}" != "$EXPECTED_CONFIRM" ]; then
   exit 1
 fi
 
-gh release view "$FAILED_TAG" --repo "$REPOSITORY" >/dev/null
+FAILED_STATE="$(gh release view "$FAILED_TAG" --repo "$REPOSITORY" \
+  --json isDraft,targetCommitish --jq '"\(.isDraft)\t\(.targetCommitish)"')"
 gh release view "$PREVIOUS_TAG" --repo "$REPOSITORY" >/dev/null
-REMOTE_RELEASE_COMMIT="$(github_tag_commit "$FAILED_TAG")"
+# GitHub 在 Draft 阶段不创建 tag，公开时才创建。失败版本仍是 Draft 时，
+# 改为核对 Draft 记录的目标提交；已公开过的版本核对 tag。
+if [ "${FAILED_STATE%%$'\t'*}" = "true" ]; then
+  REMOTE_RELEASE_COMMIT="${FAILED_STATE#*$'\t'}"
+else
+  REMOTE_RELEASE_COMMIT="$(github_tag_commit "$FAILED_TAG")"
+fi
 if [ "$REMOTE_RELEASE_COMMIT" != "$RELEASE_COMMIT" ]; then
   echo "❌ 远端 ${FAILED_TAG} 的目标提交与回滚清单不一致" >&2
   exit 1
