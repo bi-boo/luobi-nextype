@@ -21,7 +21,7 @@
 ## 前置条件
 
 - [Rust](https://rustup.rs/) (最新稳定版)
-- [Node.js](https://nodejs.org/) 18+
+- [Node.js](https://nodejs.org/) 22（与 CI 一致）
 - [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) 2019+（含 C++ 工作负载）
 - WebView2 Runtime（Windows 11 内置；Windows 10 需手动安装）
 

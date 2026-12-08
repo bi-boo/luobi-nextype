@@ -26,7 +26,7 @@
 ### macOS / Windows 桌面端
 
 - [Rust](https://rustup.rs/)（最新稳定版）
-- [Node.js](https://nodejs.org/) 18+
+- [Node.js](https://nodejs.org/) 22（与 CI 一致）
 - macOS 端额外需要：Xcode Command Line Tools（`xcode-select --install`）
 - Windows 端额外需要：Visual Studio Build Tools（C++ 工作负载）
 - 详见 [NextypeMac/README.md](./NextypeMac/README.md) 和 [NextypeWindows/README.md](./NextypeWindows/README.md)
@@ -40,12 +40,12 @@
 ### iOS 端
 
 - Xcode 15+
-- iOS 15.0+
+- 最低部署版本 iOS 17.0
 - 详见 [NextypeApp/README.md](./NextypeApp/README.md)
 
 ### 中继服务器
 
-- Node.js 18+
+- Node.js 22+
 - 详见 [relay-server/README.md](./relay-server/README.md)
 
 ## 代码规范

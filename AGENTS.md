@@ -1,33 +1,68 @@
-# 落笔 Nextype — 项目运维入口（不进入发布产物）
+# 落笔 Nextype — Agent 入口
 
-## 服务器信息
+本文件是各 Agent 客户端共用的唯一项目入口，随仓库公开，不写服务器 IP 和凭据。当前实现以源码为准；协议与安全模型见 `docs/architecture.md`，中继消息见 `docs/relay-server.md`，发布流程见 `docs/2.0-release-runbook.md`。
+
+## 目录
+
+| 目录 | 说明 |
+|------|------|
+| `NextypeMac/` | macOS 桌面端，Tauri 2 + Rust + 原生 HTML/JS。Mac 端踩坑记录见 `NextypeMac/CLAUDE.md` |
+| `NextypeWindows/` | Windows 桌面端，从 Mac 端复制而来，两边大部分 Rust 与前端代码相同 |
+| `NextypeAndroid/` | Android 端，Kotlin + XML 布局 |
+| `NextypeApp/` | iOS 端，SwiftUI |
+| `relay-server/` | 中继服务器，Node.js 22 + WebSocket |
+| `website/` | 官网静态页 |
+| `electron-app/` | 已废弃的旧桌面端，分析和修改时一律忽略 |
+| `vote/` | 与本项目无关的原型，忽略 |
+
+## 开发约定
+
+- 修改 `NextypeMac/src-tauri` 或 `NextypeMac/src` 下 Mac 与 Windows 共有的逻辑时，检查 `NextypeWindows/` 的同名文件是否需要同步修改，并在交付说明里写明是否已同步。
+- 桌面端前端直接使用 `window.__TAURI__.core.invoke` 和 `window.__TAURI__.event.listen`，没有中间适配层。
+- 桌面端 `tauri.conf.json` 的 `security.csp` 必须保持 `null`，原因见 `NextypeMac/CLAUDE.md`。
+- 协议 v2 的改动要同时覆盖四端和中继，并补 `relay-server/test/` 的测试。
+
+## 设备身份
+
+- 每台设备首次启动时生成 `authToken`，设备 ID 由它派生：`SHA-256("nextype-device-v2\0" + authToken)` 的前 32 位十六进制。中继按设备 ID 路由，并校验派生关系。
+- 桌面端的 `authToken` 存在系统凭据库（macOS Keychain / Windows 凭据管理器），服务名 `com.nextype.desktop.relay.v2`。凭据丢失或被替换后设备 ID 会变，用户必须重新配对。
+- 桌面端 `tauri.conf.json` 的 `identifier` 是 `com.nextype.app`，它决定本地配置目录（macOS 为 `~/Library/Application Support/com.nextype.app/`）。不要修改 `identifier`。
+- 排查「手机发了电脑没收到」时，先核对手机端发送的目标设备 ID 与电脑端当前设备 ID 是否一致，再查中继信任库。
+
+## 构建
+
+- Mac 正式包：在 `NextypeMac/` 下执行 `bash build.sh`。签名身份通过环境变量 `APPLE_SIGNING_IDENTITY` 传入，脚本会签名并提交公证；`tauri.conf.json` 里的 `signingIdentity` 为 `null`，直接运行 `npm run tauri build` 得不到正式签名包。
+- Android 装到真机：`cd NextypeAndroid && bash build-and-install.sh`，需要手机通过 USB 连接并开启 USB 调试。系统 Java 不可用时先执行 `export JAVA_HOME="$(brew --prefix openjdk@17)"`。
+- iOS：用 Xcode 打开 `NextypeApp/NextypeApp.xcodeproj`，最低系统版本 iOS 17。
+- 中继测试：`cd relay-server && npm test`。
+
+## 服务器与部署
 
 | 项目 | 值 |
 |------|-----|
-| SSH 目标 | `nextype`（以本机 `~/.ssh/config` 为唯一权威配置） |
-| 当前域名解析 | 发布前实时核对，不在项目规则中固定 IP |
-| 服务目录 | /home/ubuntu/relay-server/ |
-| 官网目录 | /var/www/nextype-website/ |
-| 进程管理 | PM2，进程名 nextype-relay |
-| 域名 | nextypeapi.yuanfengai.cn（中继）/ yuanfengai.cn（官网） |
+| SSH 目标 | `nextype`（以本机 `~/.ssh/config` 为准，IP 不写入本文件） |
+| v2 中继 | 目录 `/home/ubuntu/relay-server-v2/`，PM2 进程 `nextype-relay-v2`，端口 8444，使用 `/home/ubuntu/.local/node22` 下的 Node 22 |
+| v2 信任库 | `/home/ubuntu/relay-server-v2/trust_relationships_v2.json` |
+| 1.x 中继 | 目录 `/home/ubuntu/relay-server/`，PM2 进程 `nextype-relay`，端口 8443，使用系统 Node 18；过渡期内不改动 |
+| 官网目录 | `/var/www/nextype-website/` |
+| 域名 | `nextypeapi.yuanfengai.cn`（中继）、`yuanfengai.cn`（官网） |
 
-## 部署命令
+- 同一台服务器上还运行着其他项目的 PM2 服务。不要升级系统 Node，不要执行 `pm2 restart all` 这类影响全部进程的命令。
+- 部署脚本只允许在干净且与 `origin/main` 一致的 `main` 上执行。部署和发布属于远程变更，执行前向用户确认。
 
-### 部署官网
+部署 v2 中继：
+
+```bash
+NEXTYPE_DEPLOY_COMMIT="$(git rev-parse HEAD)" NEXTYPE_SSH_TARGET=nextype NEXTYPE_RELAY_NODE_BIN_DIR=/home/ubuntu/.local/node22/bin bash relay-server/deploy.sh
+```
+
+部署官网：
+
 ```bash
 NEXTYPE_DEPLOY_COMMIT="$(git rev-parse HEAD)" NEXTYPE_SSH_TARGET=nextype bash website/deploy.sh
-```
-
-### 部署中继服务器
-```bash
-NEXTYPE_DEPLOY_COMMIT="$(git rev-parse HEAD)" NEXTYPE_SSH_TARGET=nextype bash relay-server/deploy.sh
-```
-
-### SSH 连接
-```bash
-ssh nextype
 ```
 
 ## Gotchas
 
 - macOS 全局 Fn 热键不要使用单独 Fn、Fn+Shift、Fn+Ctrl、Fn+Enter、Fn+Delete；这类组合会迫使应用长期处理纯修饰键或特殊键事件，容易影响系统交互流畅度。正确做法：只支持 Fn+普通按键，并保留非 Fn 备用快捷键。
+- `relay-server/manage.js` 修改信任库时会停掉中继并整份写回，执行期间所有用户断线，且读取之后新建的配对会被覆盖。只在确认没有用户正在配对时使用。

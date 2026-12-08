@@ -104,7 +104,11 @@ pm2 start server.js --name nextype-relay-v2
 
 ### 3. 配置客户端
 
-在各端应用的设置中，将中继服务器地址修改为你的服务器地址。
+各端目前都没有修改中继地址的设置界面，需要按下面的方式指向你的服务器：
+
+- macOS / Windows：退出应用后，编辑配置目录下 `config.json` 里的 `relayServerUrl`（macOS 位于 `~/Library/Application Support/com.nextype.app/`），再重新启动。
+- Android：修改 `NextypeAndroid/app/build.gradle.kts` 中的 `RELAY_URL` 后重新构建。
+- iOS：修改 `NextypeApp/NextypeApp/ConnectionManager.swift` 中的 `serverUrl` 后重新构建。
 
 ## 环境变量
 

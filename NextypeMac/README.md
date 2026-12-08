@@ -11,7 +11,7 @@
 ## 前置条件
 
 - [Rust](https://rustup.rs/) (最新稳定版)
-- [Node.js](https://nodejs.org/) 18+
+- [Node.js](https://nodejs.org/) 22（与 CI 一致）
 - Xcode Command Line Tools: `xcode-select --install`
 
 ## 开发
