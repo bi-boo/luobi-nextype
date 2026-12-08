@@ -141,12 +141,29 @@ pub fn decrypt_payload(
     envelope_value: &serde_json::Value,
     replay_cache: &mut ReplayCache,
 ) -> Result<serde_json::Value, String> {
+    decrypt_payload_at(
+        chrono::Utc::now().timestamp_millis(),
+        key_hex,
+        from,
+        to,
+        envelope_value,
+        replay_cache,
+    )
+}
+
+fn decrypt_payload_at(
+    now: i64,
+    key_hex: &str,
+    from: &str,
+    to: &str,
+    envelope_value: &serde_json::Value,
+    replay_cache: &mut ReplayCache,
+) -> Result<serde_json::Value, String> {
     let envelope: EncryptedEnvelope = serde_json::from_value(envelope_value.clone())
         .map_err(|_| "加密信封格式无效".to_string())?;
     if envelope.version != PROTOCOL_VERSION || envelope.algorithm != ALGORITHM {
         return Err("不支持的加密协议".to_string());
     }
-    let now = chrono::Utc::now().timestamp_millis();
     if now.saturating_sub(envelope.sent_at).abs() > MAX_CLOCK_SKEW_MS {
         return Err("消息已过期".to_string());
     }
@@ -228,6 +245,44 @@ mod tests {
             &mut ReplayCache::default()
         )
         .is_err());
+    }
+
+    // 与 relay-server/test/e2e.test.js 共用的固定向量。
+    // 任何一方改动密钥派生或信封格式，对应测试都会失败。
+    #[test]
+    fn key_derivation_and_envelope_match_cross_platform_fixed_vector() {
+        let phone_id = derive_device_id(&"A".repeat(43));
+        let desktop_id = derive_device_id(&"B".repeat(43));
+        let phone_public = "BAIX5hfwtkQ5KCePlpmeaaI6TywVK99tbN9m5bgCgtTtGUp968uXcS0t2jyoWqh2Wlb0X8dYWZZS8ol8ZTBuV5Q=";
+        let key =
+            derive_shared_key(&"22".repeat(32), phone_public, &desktop_id, &phone_id).unwrap();
+        assert_eq!(
+            key,
+            "17630e034c4b0981d74c475067538ce48c1b05b29b5dc33c85f7272ff5eb4844"
+        );
+
+        let sent_at = 1_783_785_600_000_i64;
+        let envelope = serde_json::json!({
+            "version": 2,
+            "algorithm": "A256GCM",
+            "nonce": STANDARD.encode([7_u8; 12]),
+            "ciphertext": "p5qPmW5OHZ+iH/M4JsmYci3+J/Tk4OYe8tK9X06EGyRFwpSJkm3k731hUX6zrD2TPUypW/W0TVuhzCV4mAJ5FZvlltJO6zxB",
+            "messageId": "fixed-vector-message-id",
+            "sentAt": sent_at
+        });
+        let decrypted = decrypt_payload_at(
+            sent_at,
+            &key,
+            &phone_id,
+            &desktop_id,
+            &envelope,
+            &mut ReplayCache::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            decrypted,
+            serde_json::json!({"type": "clipboard", "content": "你好", "action": "paste"})
+        );
     }
 
     #[test]

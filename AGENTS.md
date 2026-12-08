@@ -21,6 +21,7 @@
 - 桌面端前端直接使用 `window.__TAURI__.core.invoke` 和 `window.__TAURI__.event.listen`，没有中间适配层。
 - 桌面端 `tauri.conf.json` 的 `security.csp` 必须保持 `null`，原因见 `NextypeMac/CLAUDE.md`。
 - 协议 v2 的改动要同时覆盖四端和中继，并补 `relay-server/test/` 的测试。
+- `relay-server/test/e2e.test.js` 是端到端测试：启动真实中继，用 `test/support/scripted-peer.js` 里的脚本客户端扮演手机和电脑，走配对、加密收发和回执。改动配对流程、信封格式或回执消息时，先在这里补用例。其中的固定向量与两端桌面的 `relay_crypto.rs` 测试共用，改一处要同步另一处。
 
 ## 设备身份
 
@@ -34,7 +35,7 @@
 - Mac 正式包：在 `NextypeMac/` 下执行 `bash build.sh`。签名身份通过环境变量 `APPLE_SIGNING_IDENTITY` 传入，脚本会签名并提交公证；`tauri.conf.json` 里的 `signingIdentity` 为 `null`，直接运行 `npm run tauri build` 得不到正式签名包。
 - Android 装到真机：`cd NextypeAndroid && bash build-and-install.sh`，需要手机通过 USB 连接并开启 USB 调试。系统 Java 不可用时先执行 `export JAVA_HOME="$(brew --prefix openjdk@17)"`。
 - iOS：用 Xcode 打开 `NextypeApp/NextypeApp.xcodeproj`，最低系统版本 iOS 17。
-- 中继测试：`cd relay-server && npm test`。
+- 中继测试与端到端测试：`cd relay-server && npm test`，几秒内跑完，CI 每次提交都会执行。
 
 ## 服务器与部署
 
