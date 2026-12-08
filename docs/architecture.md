@@ -60,7 +60,7 @@ macOS / Windows
 
 附加认证数据为 `nextype-relay-v2|from|to|messageId|sentAt`。接收端校验发送方是否已配对、密钥是否属于协议 v2、GCM 标签、五分钟时间窗口和 `messageId` 重放缓存。旧版 CBC 密文、明文 `relay.data` 和旧密钥全部被拒绝。
 
-中继返回的 `relay_accepted` 只表示密文已写入目标 WebSocket。桌面端处理业务内容成功后，再发送加密 `ack`，其中 `replyTo` 必须等于原信封 `messageId`。移动端只有收到该最终回执后才能清空用户输入。
+中继返回的 `relay_accepted` 只表示密文已写入目标 WebSocket。桌面端处理业务内容成功后，再发送加密 `ack`，其中 `replyTo` 必须等于原信封 `messageId`。移动端只有收到该最终回执后才能清空用户输入。桌面端处理失败时发送加密的 `delivery_failed`，同样携带 `replyTo`，并用 `code` 说明原因：`ACCESSIBILITY_DENIED`（未开启辅助功能权限）、`PASTE_FAILED`（粘贴未完成）或 `UNSUPPORTED_ACTION`。移动端收到后立即提示失败并保留输入；不认识该消息的旧版移动端会忽略它，按 15 秒超时处理。
 
 ## 稳定性与资源保护
 

@@ -55,5 +55,7 @@ pub async fn handle_clipboard_content(
     content: String,
     action: String,
 ) -> Result<(), String> {
-    clipboard::handle_clipboard_content(&app, &content, &action).await
+    clipboard::handle_clipboard_content(&app, &content, &action)
+        .await
+        .map_err(|e| e.message)
 }

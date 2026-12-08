@@ -66,4 +66,5 @@ pub async fn handle_clipboard_content(
         config.clear_after_paste,
     )
     .await
+    .map_err(|e| e.message)
 }

@@ -86,11 +86,33 @@ fn send_key_combination(_vk_codes: &[u16]) -> Result<(), String> {
     Err("Not implemented for this platform".to_string())
 }
 
+/// 剪贴板动作失败的原因。`code` 会随失败回执发给手机端，用于显示对应提示。
+#[derive(Debug)]
+pub struct ClipboardActionError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl ClipboardActionError {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for ClipboardActionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+/// 粘贴完成后等待目标应用读完剪贴板，再清空或恢复。
+const CLIPBOARD_RELEASE_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// 执行粘贴操作 (Ctrl+V)
 pub async fn paste() -> Result<bool, String> {
-    // 等待 100ms 确保剪贴板写入完成
-    tokio::time::sleep(Duration::from_millis(100)).await;
-
     #[cfg(target_os = "windows")]
     {
         send_key_combination(&[VK_CONTROL.0, VK_V.0])?;
@@ -142,14 +164,43 @@ pub fn read_clipboard(app: &AppHandle) -> Result<String, String> {
     app.clipboard().read_text().map_err(|e| e.to_string())
 }
 
-fn validate_action_result(action: &str, executed: bool) -> Result<(), String> {
+fn validate_action_result(action: &str, executed: bool) -> Result<(), ClipboardActionError> {
     match action {
         "copy" if executed => Ok(()),
         "paste" | "paste-enter" | "paste_enter" if executed => Ok(()),
-        "paste" | "paste-enter" | "paste_enter" => Err("电脑端未能完成粘贴操作".to_string()),
-        "copy" => Err("电脑端未能写入剪贴板".to_string()),
-        _ => Err(format!("不支持的剪贴板操作: {action}")),
+        "paste" | "paste-enter" | "paste_enter" => Err(ClipboardActionError::new(
+            "PASTE_FAILED",
+            "电脑端未能完成粘贴操作",
+        )),
+        "copy" => Err(ClipboardActionError::new(
+            "PASTE_FAILED",
+            "电脑端未能写入剪贴板",
+        )),
+        _ => Err(ClipboardActionError::new(
+            "UNSUPPORTED_ACTION",
+            format!("不支持的剪贴板操作: {action}"),
+        )),
     }
+}
+
+/// 粘贴成功后在后台清空剪贴板：原剪贴板是文本时恢复原文本，否则写入空串。
+/// 持有动作锁直到完成，下一条消息不会与这次清理交错。
+fn release_clipboard_later(
+    app: &AppHandle,
+    previous_text: Option<String>,
+    action_guard: tokio::sync::MutexGuard<'static, ()>,
+) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _action_guard = action_guard;
+        tokio::time::sleep(CLIPBOARD_RELEASE_DELAY).await;
+        let restored = previous_text.is_some();
+        match write_clipboard(&app, previous_text.as_deref().unwrap_or("")) {
+            Ok(()) if restored => tracing::info!("[本地处理] 已恢复粘贴前的剪贴板文本"),
+            Ok(()) => tracing::info!("[本地处理] 已清空剪贴板"),
+            Err(e) => tracing::error!("[本地处理] ❌ 清空剪贴板失败: {}", e),
+        }
+    });
 }
 
 /// 处理剪贴板内容（核心业务逻辑）
@@ -160,12 +211,22 @@ pub async fn handle_clipboard_content(
     btn1_suffix: &str,
     btn2_suffix: &str,
     clear_after_paste: bool,
-) -> Result<(), String> {
-    let _action_guard = CLIPBOARD_ACTION_LOCK.lock().await;
+) -> Result<(), ClipboardActionError> {
+    let action_guard = CLIPBOARD_ACTION_LOCK.lock().await;
 
     if !matches!(action, "copy" | "paste" | "paste-enter" | "paste_enter") {
-        return Err(format!("不支持的剪贴板操作: {action}"));
+        return Err(ClipboardActionError::new(
+            "UNSUPPORTED_ACTION",
+            format!("不支持的剪贴板操作: {action}"),
+        ));
     }
+    let release_after_paste = clear_after_paste && action != "copy";
+    // 读取失败说明原剪贴板不是文本（图片、文件等），这类内容无法恢复
+    let previous_text = if release_after_paste {
+        read_clipboard(app).ok()
+    } else {
+        None
+    };
 
     // 根据 action 追加后缀
     let final_content = match action {
@@ -176,12 +237,14 @@ pub async fn handle_clipboard_content(
     };
 
     // 写入剪贴板
-    write_clipboard(app, &final_content)?;
+    write_clipboard(app, &final_content)
+        .map_err(|e| ClipboardActionError::new("PASTE_FAILED", e))?;
 
     // 执行对应操作
+    let paste_error = |e: String| ClipboardActionError::new("PASTE_FAILED", e);
     let execute_success = match action {
-        "paste" => paste().await?,
-        "paste-enter" | "paste_enter" => paste_and_enter().await?,
+        "paste" => paste().await.map_err(paste_error)?,
+        "paste-enter" | "paste_enter" => paste_and_enter().await.map_err(paste_error)?,
         "copy" => {
             tracing::info!("[本地处理] 📋 仅复制到剪贴板，不执行粘贴");
             true
@@ -190,11 +253,8 @@ pub async fn handle_clipboard_content(
     };
     validate_action_result(action, execute_success)?;
 
-    // 可选：粘贴后自动清空剪贴板
-    if clear_after_paste && action != "copy" {
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        write_clipboard(app, "")?;
-        tracing::info!("[本地处理] 🧹 已自动清空剪贴板");
+    if release_after_paste {
+        release_clipboard_later(app, previous_text, action_guard);
     }
 
     Ok(())

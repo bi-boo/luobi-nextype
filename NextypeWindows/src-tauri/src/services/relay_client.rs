@@ -2141,6 +2141,23 @@ async fn handle_server_message(app: &AppHandle, inner: &Arc<RwLock<RelayClientIn
                     .await
                     {
                         tracing::error!("[后端中心] 处理剪贴板内容失败: {}", e);
+                        // 把失败原因立即告诉手机端，避免它等到回执超时
+                        let failure_msg = WsMessage::Relay {
+                            to: from_device,
+                            data: serde_json::json!({
+                                "type": "delivery_failed",
+                                "replyTo": envelope_message_id,
+                                "code": e.code,
+                                "timestamp": chrono::Utc::now().timestamp_millis()
+                            }),
+                        };
+                        let send_result = app_clone
+                            .state::<crate::commands::SharedRelayClient>()
+                            .read()
+                            .send(failure_msg);
+                        if let Err(send_error) = send_result {
+                            tracing::warn!("[后端中心] 发送失败回执失败: {}", send_error);
+                        }
                     } else {
                         // 发送确认回执（与 Electron 的 ACK 机制对齐）
                         let ack_msg = WsMessage::Relay {

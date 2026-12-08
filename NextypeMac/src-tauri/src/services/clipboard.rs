@@ -14,6 +14,31 @@ static ACCESSIBILITY_VERIFIED: AtomicBool = AtomicBool::new(false);
 /// 否则两个并发消息会相互覆盖剪贴板，旧任务的延迟清空也可能清掉新内容。
 static CLIPBOARD_ACTION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// 剪贴板动作失败的原因。`code` 会随失败回执发给手机端，用于显示对应提示。
+#[derive(Debug)]
+pub struct ClipboardActionError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl ClipboardActionError {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for ClipboardActionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+/// 粘贴完成后等待目标应用读完剪贴板，再清空或恢复。
+const CLIPBOARD_RELEASE_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// 检查是否有 Accessibility 权限
 ///
 /// 不能只依赖 AXIsProcessTrusted()：覆盖安装后旧的 TCC 条目仍存在，
@@ -115,9 +140,6 @@ pub async fn paste() -> Result<bool, String> {
         return Ok(false);
     }
 
-    // 等待 100ms 确保剪贴板写入完成（与 Electron 对齐）
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-
     let script = r#"
         tell application "System Events"
             keystroke "v" using command down
@@ -188,14 +210,43 @@ pub fn read_clipboard(app: &AppHandle) -> Result<String, String> {
     app.clipboard().read_text().map_err(|e| e.to_string())
 }
 
-fn validate_action_result(action: &str, executed: bool) -> Result<(), String> {
+fn validate_action_result(action: &str, executed: bool) -> Result<(), ClipboardActionError> {
     match action {
         "copy" if executed => Ok(()),
         "paste" | "paste-enter" | "paste_enter" if executed => Ok(()),
-        "paste" | "paste-enter" | "paste_enter" => Err("电脑端未能完成粘贴操作".to_string()),
-        "copy" => Err("电脑端未能写入剪贴板".to_string()),
-        _ => Err(format!("不支持的剪贴板操作: {action}")),
+        "paste" | "paste-enter" | "paste_enter" => Err(ClipboardActionError::new(
+            "PASTE_FAILED",
+            "电脑端未能完成粘贴操作",
+        )),
+        "copy" => Err(ClipboardActionError::new(
+            "PASTE_FAILED",
+            "电脑端未能写入剪贴板",
+        )),
+        _ => Err(ClipboardActionError::new(
+            "UNSUPPORTED_ACTION",
+            format!("不支持的剪贴板操作: {action}"),
+        )),
     }
+}
+
+/// 粘贴成功后在后台清空剪贴板：原剪贴板是文本时恢复原文本，否则写入空串。
+/// 持有动作锁直到完成，下一条消息不会与这次清理交错。
+fn release_clipboard_later(
+    app: &AppHandle,
+    previous_text: Option<String>,
+    action_guard: tokio::sync::MutexGuard<'static, ()>,
+) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _action_guard = action_guard;
+        tokio::time::sleep(CLIPBOARD_RELEASE_DELAY).await;
+        let restored = previous_text.is_some();
+        match write_clipboard(&app, previous_text.as_deref().unwrap_or("")) {
+            Ok(()) if restored => tracing::info!("[本地处理] 已恢复粘贴前的剪贴板文本"),
+            Ok(()) => tracing::info!("[本地处理] 已清空剪贴板"),
+            Err(e) => tracing::error!("[本地处理] ❌ 清空剪贴板失败: {}", e),
+        }
+    });
 }
 
 /// 处理接收到的剪贴板内容
@@ -203,17 +254,27 @@ pub async fn handle_clipboard_content(
     app: &AppHandle,
     content: &str,
     action: &str,
-) -> Result<(), String> {
+) -> Result<(), ClipboardActionError> {
     use crate::state::SharedAppState;
     use tauri::Manager;
 
-    let _action_guard = CLIPBOARD_ACTION_LOCK.lock().await;
+    let action_guard = CLIPBOARD_ACTION_LOCK.lock().await;
     let state = app.state::<SharedAppState>();
     let config = state.get_config();
 
     if !matches!(action, "copy" | "paste" | "paste-enter" | "paste_enter") {
-        return Err(format!("不支持的剪贴板操作: {action}"));
+        return Err(ClipboardActionError::new(
+            "UNSUPPORTED_ACTION",
+            format!("不支持的剪贴板操作: {action}"),
+        ));
     }
+    let release_after_paste = config.clear_after_paste && action != "copy";
+    // 读取失败说明原剪贴板不是文本（图片、文件等），这类内容无法恢复
+    let previous_text = if release_after_paste {
+        read_clipboard(app).ok()
+    } else {
+        None
+    };
 
     // 处理后缀
     let mut final_content = content.to_string();
@@ -233,8 +294,10 @@ pub async fn handle_clipboard_content(
     }
 
     // 写入剪贴板
-    write_clipboard(app, &final_content)?;
+    write_clipboard(app, &final_content)
+        .map_err(|e| ClipboardActionError::new("PASTE_FAILED", e))?;
 
+    let paste_error = |e: String| ClipboardActionError::new("PASTE_FAILED", e);
     let mut execute_success = false;
     match action {
         "copy" => {
@@ -244,13 +307,13 @@ pub async fn handle_clipboard_content(
         }
         "paste" => {
             // 复制并粘贴
-            if paste().await? {
+            if paste().await.map_err(paste_error)? {
                 execute_success = true;
             }
         }
         "paste-enter" | "paste_enter" => {
             // 复制、粘贴并回车
-            if paste_and_enter().await? {
+            if paste_and_enter().await.map_err(paste_error)? {
                 execute_success = true;
             }
         }
@@ -263,6 +326,10 @@ pub async fn handle_clipboard_content(
         if !has_accessibility_permission() {
             tracing::info!("粘贴因缺少辅助功能权限失败，打开偏好设置引导授权");
             let _ = crate::services::tray::create_preferences_window(app, Some("devices"));
+            return Err(ClipboardActionError::new(
+                "ACCESSIBILITY_DENIED",
+                "电脑端未开启辅助功能权限",
+            ));
         }
     }
     validate_action_result(action, execute_success)?;
@@ -303,17 +370,8 @@ pub async fn handle_clipboard_content(
         });
     }
 
-    // 粘贴后自动清空
-    if execute_success
-        && config.clear_after_paste
-        && (action == "paste" || action == "paste-enter" || action == "paste_enter")
-    {
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        if let Err(e) = write_clipboard(app, "") {
-            tracing::error!("[本地处理] ❌ 自动清空剪贴板失败: {}", e);
-        } else {
-            tracing::info!("[本地处理] 🗑️ 为保护隐私，剪贴板内容已自动清空");
-        }
+    if release_after_paste {
+        release_clipboard_later(app, previous_text, action_guard);
     }
 
     Ok(())
