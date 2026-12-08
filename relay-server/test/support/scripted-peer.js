@@ -196,8 +196,8 @@ class ScriptedPeer {
     }
 
     /** 电脑端：处理准备消息，派生密钥并提交。 */
-    async acceptPairing() {
-        const prepare = await this.waitFor('pairing_prepare_server');
+    async acceptPairing(timeoutMs) {
+        const prepare = await this.waitFor('pairing_prepare_server', timeoutMs);
         const peerId = prepare.client.deviceId;
         const key = deriveSharedKey(
             this.pairing.keypair.privateKeyHex,
@@ -214,8 +214,8 @@ class ScriptedPeer {
     }
 
     /** 两端：收到最终成功后才把密钥转为正式配对。 */
-    async finishPairing() {
-        const committed = await this.waitFor('pairing_committed');
+    async finishPairing(timeoutMs) {
+        const committed = await this.waitFor('pairing_committed', timeoutMs);
         this.sharedKeys.set(this.pairing.peerId, this.pairing.key);
         this.pairing = null;
         return committed;

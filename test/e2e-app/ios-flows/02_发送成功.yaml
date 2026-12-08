@@ -1,0 +1,10 @@
+# 重启 App 后自动连上已配对电脑；发送成功后输入框清空
+appId: com.nextype.app
+---
+- launchApp
+- waitForAnimationToEnd
+- inputText: "端到端发送"
+- tapOn: "发送"
+- extendedWaitUntil:
+    notVisible: "端到端发送"
+    timeout: 8000

@@ -1,0 +1,10 @@
+# 上一步留在输入框里的内容，在 App 被终止并重新打开后仍在
+appId: com.nextype.app
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "失败用例"
+    timeout: 8000
+- tapOn: "清空"
+- assertNotVisible: "失败用例"

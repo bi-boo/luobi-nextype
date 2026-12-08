@@ -1,0 +1,19 @@
+# 输入电脑端的配对码，完成配对并进入主界面
+appId: com.nextype.app
+---
+- launchApp:
+    clearState: true
+- tapOn: "配对电脑"
+- inputText: "482913"
+# 配对完成后页面切到主界面；「配对成功」弹窗可能随页面切换消失，所以以主界面为准
+- extendedWaitUntil:
+    visible: "插入"
+    timeout: 15000
+- tapOn:
+    text: "确定"
+    optional: true
+# 新模拟器首次弹出键盘时的系统引导浮层
+- tapOn:
+    text: "Continue"
+    optional: true
+- assertVisible: "发送"

@@ -36,6 +36,7 @@
 - Android 装到真机：`cd NextypeAndroid && bash build-and-install.sh`，需要手机通过 USB 连接并开启 USB 调试。系统 Java 不可用时先执行 `export JAVA_HOME="$(brew --prefix openjdk@17)"`。
 - iOS：用 Xcode 打开 `NextypeApp/NextypeApp.xcodeproj`，最低系统版本 iOS 17。
 - 中继测试与端到端测试：`cd relay-server && npm test`，几秒内跑完，CI 每次提交都会执行。
+- iOS 真实 App 端到端测试：`bash test/e2e-app/run-ios.sh`，约两分钟。脚本会在名为 `Nextype-E2E` 的专用模拟器上安装 App，启动本地中继和脚本电脑端（`test/e2e-app/stub-desktop.js`），再用 Maestro 跑 `test/e2e-app/ios-flows/` 里的流程：配对、发送、失败回执、草稿恢复、电脑离线与恢复。运行期间本机 8444 和 8445 端口不能被占用。只在本机运行，未接入 CI。
 
 ## 服务器与部署
 

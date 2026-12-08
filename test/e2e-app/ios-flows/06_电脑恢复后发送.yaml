@@ -1,0 +1,7 @@
+# 电脑重新上线后，保留的内容可以直接发出
+appId: com.nextype.app
+---
+- tapOn: "发送"
+- extendedWaitUntil:
+    notVisible: "离线用例"
+    timeout: 8000

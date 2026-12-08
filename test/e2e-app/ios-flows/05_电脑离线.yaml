@@ -1,0 +1,9 @@
+# 电脑不在线：发送立即提示，输入内容保留
+appId: com.nextype.app
+---
+- inputText: "离线用例"
+- tapOn: "发送"
+- extendedWaitUntil:
+    visible: ".*目标设备离线.*"
+    timeout: 5000
+- assertVisible: "离线用例"

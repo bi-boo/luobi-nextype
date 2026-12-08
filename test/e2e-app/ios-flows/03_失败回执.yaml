@@ -1,0 +1,9 @@
+# 电脑端粘贴失败：手机立即显示原因，输入内容保留
+appId: com.nextype.app
+---
+- inputText: "失败用例"
+- tapOn: "插入"
+- extendedWaitUntil:
+    visible: ".*电脑端未开启辅助功能权限.*"
+    timeout: 3000
+- assertVisible: "失败用例"
