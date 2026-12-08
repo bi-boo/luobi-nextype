@@ -1,0 +1,16 @@
+# 重启 App 后自动连上已配对电脑；发送成功后输入框清空
+appId: com.nextype.app
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "E2E 测试电脑"
+    timeout: 10000
+- tapOn:
+    id: "inputEditText"
+- inputText: "e2e send ok"
+- tapOn:
+    id: "sendButton"
+- extendedWaitUntil:
+    notVisible: "e2e send ok"
+    timeout: 8000

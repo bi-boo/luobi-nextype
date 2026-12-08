@@ -1,0 +1,16 @@
+# 脚本预先写入的中文草稿在启动后恢复出来，发送后电脑端收到原文
+# （Maestro 在 Android 上不能输入中文，所以中文内容通过草稿注入）
+appId: com.nextype.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "中文草稿：你好，落笔"
+    timeout: 8000
+- extendedWaitUntil:
+    visible: "E2E 测试电脑"
+    timeout: 10000
+- tapOn:
+    id: "sendButton"
+- extendedWaitUntil:
+    notVisible: "中文草稿：你好，落笔"
+    timeout: 8000

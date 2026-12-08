@@ -37,6 +37,7 @@
 - iOS：用 Xcode 打开 `NextypeApp/NextypeApp.xcodeproj`，最低系统版本 iOS 17。
 - 中继测试与端到端测试：`cd relay-server && npm test`，几秒内跑完，CI 每次提交都会执行。
 - iOS 真实 App 端到端测试：`bash test/e2e-app/run-ios.sh`，约两分钟。脚本会在名为 `Nextype-E2E` 的专用模拟器上安装 App，启动本地中继和脚本电脑端（`test/e2e-app/stub-desktop.js`），再用 Maestro 跑 `test/e2e-app/ios-flows/` 里的流程：配对、发送、失败回执、草稿恢复、电脑离线与恢复。运行期间本机 8444 和 8445 端口不能被占用。只在本机运行，未接入 CI。
+- Android 真实 App 端到端测试：`bash test/e2e-app/run-android.sh`，约两分钟。脚本用 `-PnextypeE2eRelayUrl=ws://10.0.2.2:8444` 构建一份连本地中继的调试包，装到 Android 模拟器（没有运行中的模拟器时自动启动第一台 AVD），再用 Maestro 跑 `test/e2e-app/android-flows/` 里的流程。Maestro 在 Android 上不能输入中文，流程里的输入用英文，中文内容由脚本写进调试包的草稿存储后发送。Android 的提示是 Toast，流程不断言提示文字，只断言输入框内容和脚本电脑端实际收到的内容。运行期间本机 8444 和 8445 端口不能被占用。只在本机运行，未接入 CI。
 - Mac 真实应用端到端测试：`bash test/e2e-app/run-mac.sh`，首次构建约一分钟，之后几秒。脚本构建一份独立标识 `com.nextype.app.e2e` 的调试版应用，让它连本地中继（8446 端口），由脚本手机端完成配对、收发、失败回执，并验证应用重启后配对仍有效。只在本机运行，未接入 CI。
 - 桌面端测试模式（`src-tauri/src/utils/e2e.rs`）只在调试构建里生效，由环境变量 `NEXTYPE_E2E_DIR` 打开：设备身份和密钥存到该目录而不是系统凭据库，收到的内容写入 `received.jsonl` 而不是粘贴，并跳过辅助功能授权的重置。真实的按键粘贴和辅助功能授权不在自动化范围内，改动 `clipboard.rs` 的粘贴逻辑后仍需真机验证。
 

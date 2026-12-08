@@ -1,0 +1,17 @@
+# 输入电脑端的配对码，完成配对并进入主界面
+appId: com.nextype.app
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "addDeviceButton"
+- tapOn:
+    id: "code1"
+- inputText: "482913"
+- extendedWaitUntil:
+    visible:
+      id: "sendButton"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "E2E 测试电脑"
+    timeout: 10000

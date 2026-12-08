@@ -1,0 +1,11 @@
+# 电脑端粘贴失败：输入内容保留（原因以 Toast 提示，自动化不断言 Toast）
+appId: com.nextype.app
+---
+- tapOn:
+    id: "inputEditText"
+- inputText: "failure case"
+- tapOn:
+    id: "syncButton"
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertVisible: "failure case"

@@ -1,0 +1,9 @@
+# App 刚启动、还没连上电脑就点发送：内容排队，连上后自动发出
+appId: com.nextype.app
+---
+- launchApp
+- tapOn:
+    id: "sendButton"
+- extendedWaitUntil:
+    notVisible: "排队用例：连上后自动发出"
+    timeout: 15000

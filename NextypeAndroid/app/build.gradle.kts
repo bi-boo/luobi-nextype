@@ -67,6 +67,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // 端到端测试用：传入 -PnextypeE2eRelayUrl=ws://10.0.2.2:8444 让调试包连本地中继，
+            // 见 test/e2e-app/run-android.sh。不传时调试包与正式包一样连生产中继。
+            (project.findProperty("nextypeE2eRelayUrl") as String?)?.let { url ->
+                buildConfigField("String", "RELAY_URL", "\"$url\"")
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

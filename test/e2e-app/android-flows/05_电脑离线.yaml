@@ -1,0 +1,11 @@
+# 电脑不在线：发送后输入内容保留
+appId: com.nextype.app
+---
+- tapOn:
+    id: "inputEditText"
+- inputText: "offline case"
+- tapOn:
+    id: "sendButton"
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertVisible: "offline case"
