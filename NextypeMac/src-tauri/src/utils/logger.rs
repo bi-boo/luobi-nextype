@@ -33,7 +33,9 @@ impl TauriLogger {
     pub fn new(app_name: &str) -> Self {
         // 解析日志目录 (对齐 Electron 的路径习惯)
         // macOS: ~/Library/Logs/<app_name>/clipboard-sync.log
-        let log_dir = if cfg!(target_os = "macos") {
+        let log_dir = if let Some(dir) = super::e2e::dir() {
+            dir.join("logs")
+        } else if cfg!(target_os = "macos") {
             let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
             PathBuf::from(home).join("Library/Logs").join(app_name)
         } else {

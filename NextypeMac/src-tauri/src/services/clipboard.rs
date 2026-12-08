@@ -293,6 +293,10 @@ pub async fn handle_clipboard_content(
         _ => unreachable!("action was validated above"),
     }
 
+    if let Some(result) = crate::utils::e2e::sink_clipboard(&final_content, action) {
+        return result.map_err(|code| ClipboardActionError::new(code, "测试模式：模拟粘贴失败"));
+    }
+
     // 写入剪贴板
     write_clipboard(app, &final_content)
         .map_err(|e| ClipboardActionError::new("PASTE_FAILED", e))?;

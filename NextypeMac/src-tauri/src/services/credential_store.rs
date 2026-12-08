@@ -7,6 +7,9 @@ fn entry(account: &str) -> Result<keyring::Entry, String> {
 }
 
 pub fn get_secret(account: &str) -> Result<Option<String>, String> {
+    if let Some(dir) = crate::utils::e2e::dir() {
+        return crate::utils::e2e::read_secret(&dir, account);
+    }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         match entry(account)?.get_password() {
@@ -26,6 +29,9 @@ pub fn set_secret(account: &str, secret: &str) -> Result<(), String> {
     if secret.is_empty() {
         return Err("拒绝保存空凭据".to_string());
     }
+    if let Some(dir) = crate::utils::e2e::dir() {
+        return crate::utils::e2e::write_secret(&dir, account, secret);
+    }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         entry(account)?
@@ -40,6 +46,9 @@ pub fn set_secret(account: &str, secret: &str) -> Result<(), String> {
 }
 
 pub fn delete_secret(account: &str) -> Result<(), String> {
+    if let Some(dir) = crate::utils::e2e::dir() {
+        return crate::utils::e2e::delete_secret(&dir, account);
+    }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         match entry(account)?.delete_credential() {

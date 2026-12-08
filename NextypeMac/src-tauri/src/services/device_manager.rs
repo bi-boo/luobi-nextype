@@ -59,6 +59,7 @@ impl DeviceManager {
         });
 
         tracing::info!("🔑 已生成 6 位随机配对码 (60秒内有效)");
+        crate::utils::e2e::record_pairing_code(&code);
 
         code
     }

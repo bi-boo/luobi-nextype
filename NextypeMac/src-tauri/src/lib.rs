@@ -325,8 +325,9 @@ pub fn run() {
             }
 
             // 检测覆盖安装：可执行文件指纹变化时清除旧的辅助功能权限条目
+            // 测试版的应用标识不同，但下面重置的是正式版的授权条目，测试模式必须跳过
             #[cfg(target_os = "macos")]
-            {
+            if utils::e2e::dir().is_none() {
                 use tauri_plugin_store::StoreExt;
                 if let Ok(exe_path) = std::env::current_exe() {
                     let current_fingerprint = std::fs::metadata(&exe_path)

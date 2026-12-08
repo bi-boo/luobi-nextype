@@ -173,6 +173,9 @@ const DEFAULT_RELAY_SERVER_URL: &str = "wss://nextypeapi.yuanfengai.cn:8444";
 const LEGACY_V1_RELAY_SERVER_URL: &str = "wss://nextypeapi.yuanfengai.cn:8443";
 
 fn default_relay_server_url() -> String {
+    if let Some(url) = super::e2e::relay_url() {
+        return url;
+    }
     DEFAULT_RELAY_SERVER_URL.to_string()
 }
 
