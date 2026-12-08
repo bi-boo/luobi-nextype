@@ -1,0 +1,11 @@
+# 输入框有内容时，按住发送键上滑再松手：不发送，也不替换正在写的内容
+appId: com.nextype.app
+---
+- inputText: "上滑用例"
+- swipe:
+    from:
+      text: "发送"
+    direction: UP
+    duration: 600
+- waitForAnimationToEnd
+- assertVisible: "上滑用例"

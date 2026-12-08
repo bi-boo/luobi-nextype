@@ -195,11 +195,14 @@ struct MainInputView: View {
                         }
                     }
                 }
-                .onEnded { _ in
+                .onEnded { value in
+                    // 手指滑离按钮后松开视为取消，与 Android 和系统按钮的习惯一致
+                    let releasedOnButton = abs(value.translation.height) < 40
+                        && abs(value.translation.width) < 60
                     if isSlideUp && !lastContent.isEmpty && !hasContent {
                         onSwipe()
                         showFirstTimeSwipeHint()
-                    } else if activeButton == buttonId {
+                    } else if activeButton == buttonId && releasedOnButton {
                         onTap()
                     }
                     activeButton = nil

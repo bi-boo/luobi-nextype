@@ -85,6 +85,18 @@ print(f"✓ 电脑端收到「{content}」({action})")
 ' "$1" "$2"
 }
 
+# 断言脚本电脑端没有收到过这条内容
+expect_not_received() {
+    curl -sf "$CONTROL/state" | python3 -c '
+import json, sys
+content = sys.argv[1]
+if any(item["content"] == content for item in json.load(sys.stdin)["received"]):
+    print(f"❌ 电脑端不应收到「{content}」", file=sys.stderr)
+    sys.exit(1)
+print(f"✓ 电脑端没有收到「{content}」")
+' "$1"
+}
+
 control "offer?code=482913"
 flow "01_配对"
 
@@ -103,5 +115,8 @@ flow "05_电脑离线"
 control "online"
 flow "06_电脑恢复后发送"
 expect_received "离线用例" "paste-enter"
+
+flow "07_上滑松手不触发"
+expect_not_received "上滑用例"
 
 printf '\n✅ iOS 端到端测试全部通过\n'
