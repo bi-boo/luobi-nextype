@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="screen-grad" x1="210" y1="465" x2="320" y2="705" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1B87F4" />
+      <stop offset="100%" stop-color="#137AE8" />
+    </linearGradient>
+    <radialGradient id="hand-on-screen-sh" cx="192" cy="654" r="72" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#074494" stop-opacity="0.36" />
+      <stop offset="72%" stop-color="#074494" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#074494" stop-opacity="0.0" />
+    </radialGradient>
+    <clipPath id="scr-clip">
+      <path d="M 164.94 477.76 L 285.92 439.13 C 295.65 436.02, 306.06 441.39, 309.17 451.13 L 377.46 664.99 C 380.57 674.72, 375.20 685.13, 365.46 688.24 L 244.48 726.87 C 234.75 729.98, 224.34 724.61, 221.23 714.87 L 152.94 501.01 C 149.83 491.28, 155.20 480.87, 164.94 477.76 Z" />
+    </clipPath>
+  </defs>
+  <path id="phone-blue-screen" fill="url(#screen-grad)" d="M 164.94 477.76 L 285.92 439.13 C 295.65 436.02, 306.06 441.39, 309.17 451.13 L 377.46 664.99 C 380.57 674.72, 375.20 685.13, 365.46 688.24 L 244.48 726.87 C 234.75 729.98, 224.34 724.61, 221.23 714.87 L 152.94 501.01 C 149.83 491.28, 155.20 480.87, 164.94 477.76 Z" />
+  <path id="screen-hand-shadow" clip-path="url(#scr-clip)" fill="url(#hand-on-screen-sh)" d="M 251.48 661.43 C 250.59 695.38, 225.48 722.27, 195.39 721.48 C 165.30 720.69, 141.63 692.53, 142.52 658.57 C 143.41 624.62, 168.52 597.73, 198.61 598.52 C 228.70 599.31, 252.37 627.47, 251.48 661.43 Z" />
+</svg>

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="visor-rim-grad" x1="375" y1="368" x2="748" y2="448" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F2AE1D" />
+      <stop offset="55%" stop-color="#E5A019" />
+      <stop offset="100%" stop-color="#D58E14" />
+    </linearGradient>
+    <linearGradient id="visor-deck-grad" x1="415" y1="346" x2="725" y2="442" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE14F" />
+      <stop offset="58%" stop-color="#FFD231" />
+      <stop offset="100%" stop-color="#F0B11F" />
+    </linearGradient>
+  </defs>
+  <path id="cap-visor-rim" fill="url(#visor-rim-grad)" d="M 750.50 447.60 C 693.00 402.00, 595.00 358.00, 495.00 346.50 C 432.00 339.50, 375.50 346.00, 371.50 375.00 C 370.50 382.50, 374.50 387.00, 382.50 382.00 C 406.00 365.50, 452.00 366.00, 502.00 386.50 C 574.00 416.00, 636.00 450.50, 698.00 450.80 C 723.00 450.90, 740.00 449.20, 750.50 447.60 Z" />
+  <path id="cap-visor-deck" fill="url(#visor-deck-grad)" d="M 750.00 445.00 C 693.00 400.50, 595.00 357.50, 495.00 346.00 C 433.00 339.50, 378.00 345.50, 373.00 371.50 C 402.00 356.50, 454.00 358.00, 506.00 379.00 C 576.00 408.00, 638.00 443.20, 699.00 443.80 C 724.00 444.00, 740.00 444.50, 750.00 445.00 Z" />
+</svg>

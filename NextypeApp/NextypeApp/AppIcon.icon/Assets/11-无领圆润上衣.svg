@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="torso-3d" cx="566" cy="785" r="365" fx="558" fy="775" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E8CF7" />
+      <stop offset="46%" stop-color="#1682EF" />
+      <stop offset="78%" stop-color="#0F72DD" />
+      <stop offset="100%" stop-color="#0659BF" />
+    </radialGradient>
+    <linearGradient id="torso-left-rim" x1="428" y1="860" x2="482" y2="860" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B63C8" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#1682EF" stop-opacity="0.0" />
+    </linearGradient>
+    <linearGradient id="underarm-smooth-grad" x1="696" y1="910" x2="746" y2="910" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#04479E" stop-opacity="0.0" />
+      <stop offset="40%" stop-color="#04479E" stop-opacity="0.54" />
+      <stop offset="72%" stop-color="#0653B3" stop-opacity="0.20" />
+      <stop offset="100%" stop-color="#127AE7" stop-opacity="0.0" />
+    </linearGradient>
+    <radialGradient id="chin-cast-sh" cx="655" cy="548" r="176" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#033F92" stop-opacity="0.72" />
+      <stop offset="72%" stop-color="#04479F" stop-opacity="0.58" />
+      <stop offset="88%" stop-color="#0859B8" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#0E6FD9" stop-opacity="0.0" />
+    </radialGradient>
+    <linearGradient id="right-arm-hi" x1="735" y1="890" x2="848" y2="890" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2290FA" stop-opacity="0.0" />
+      <stop offset="35%" stop-color="#2290FA" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#075CC2" stop-opacity="0.0" />
+    </linearGradient>
+    <clipPath id="torso-clip">
+      <path d="M 428.00 1030.00 C 433.00 940.00, 444.00 795.00, 496.00 692.00 C 514.00 658.00, 542.00 632.00, 585.00 626.00 L 752.00 636.00 C 818.00 676.00, 864.00 762.00, 887.00 865.00 C 897.00 915.00, 903.00 975.00, 905.50 1030.00 L 428.00 1030.00 Z" />
+    </clipPath>
+  </defs>
+  <path id="torso-main" fill="url(#torso-3d)" d="M 428.00 1030.00 C 433.00 940.00, 444.00 795.00, 496.00 692.00 C 514.00 658.00, 542.00 632.00, 585.00 626.00 L 752.00 636.00 C 818.00 676.00, 864.00 762.00, 887.00 865.00 C 897.00 915.00, 903.00 975.00, 905.50 1030.00 L 428.00 1030.00 Z" />
+  <path id="torso-left-turn" clip-path="url(#torso-clip)" fill="url(#torso-left-rim)" d="M 428.00 1030.00 C 433.00 940.00, 444.00 795.00, 496.00 692.00 C 514.00 658.00, 542.00 632.00, 585.00 626.00 L 752.00 636.00 C 818.00 676.00, 864.00 762.00, 887.00 865.00 C 897.00 915.00, 903.00 975.00, 905.50 1030.00 L 428.00 1030.00 Z" />
+  <path id="right-arm-highlight" clip-path="url(#torso-clip)" fill="url(#right-arm-hi)" d="M 755.00 755.00 C 792.00 755.00, 835.00 855.00, 855.00 1030.00 L 742.00 1030.00 C 734.00 885.00, 732.00 755.00, 755.00 755.00 Z" />
+  <path id="underarm-crease" clip-path="url(#torso-clip)" fill="url(#underarm-smooth-grad)" d="M 699.00 776.00 C 704.00 776.00, 734.00 835.00, 746.00 1030.00 L 696.00 1030.00 C 695.00 910.00, 695.50 776.00, 699.00 776.00 Z" />
+  <circle id="chin-shadow" cx="655" cy="548" r="176" clip-path="url(#torso-clip)" fill="url(#chin-cast-sh)" />
+</svg>

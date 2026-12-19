@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="crown-3d" cx="622" cy="296" r="268" fx="622" fy="296" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE455" />
+      <stop offset="48%" stop-color="#FFD434" />
+      <stop offset="80%" stop-color="#F6BA23" />
+      <stop offset="100%" stop-color="#DD9616" />
+    </radialGradient>
+    <linearGradient id="crown-seam-sh" x1="615" y1="398" x2="625" y2="376" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C2780C" stop-opacity="0.52" />
+      <stop offset="100%" stop-color="#C2780C" stop-opacity="0.0" />
+    </linearGradient>
+    <clipPath id="crown-clip">
+      <path d="M 493.00 353.00 C 516.00 293.00, 586.00 249.50, 658.00 249.50 C 758.00 249.50, 858.00 315.00, 870.50 452.00 C 871.80 469.50, 866.00 480.50, 853.50 478.20 C 824.00 472.20, 784.00 457.20, 750.00 447.50 C 672.00 425.00, 576.00 389.00, 493.00 353.00 Z" />
+    </clipPath>
+  </defs>
+  <path id="cap-crown" fill="url(#crown-3d)" d="M 493.00 353.00 C 516.00 293.00, 586.00 249.50, 658.00 249.50 C 758.00 249.50, 858.00 315.00, 870.50 452.00 C 871.80 469.50, 866.00 480.50, 853.50 478.20 C 824.00 472.20, 784.00 457.20, 750.00 447.50 C 672.00 425.00, 576.00 389.00, 493.00 353.00 Z" />
+  <path id="cap-crown-seam-shadow" clip-path="url(#crown-clip)" fill="url(#crown-seam-sh)" d="M 488.00 344.00 C 592.00 355.00, 692.00 398.00, 756.00 445.50 L 748.00 452.00 C 684.00 408.00, 584.00 366.00, 486.00 356.00 Z" />
+</svg>

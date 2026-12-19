@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="hand-3d" cx="166" cy="624" r="98" fx="166" fy="624" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="52%" stop-color="#F7FAFF" />
+      <stop offset="82%" stop-color="#DAE7F5" />
+      <stop offset="100%" stop-color="#B9CEE6" />
+    </radialGradient>
+  </defs>
+  <path id="mascot-hand" fill="url(#hand-3d)" d="M 240.98 653.37 C 240.12 686.22, 215.93 712.24, 186.94 711.48 C 157.96 710.72, 135.16 683.48, 136.02 650.63 C 136.88 617.78, 161.07 591.76, 190.06 592.52 C 219.04 593.28, 241.84 620.52, 240.98 653.37 Z" />
+</svg>

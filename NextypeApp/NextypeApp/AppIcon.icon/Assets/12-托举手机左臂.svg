@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="arm-tube-3d" x1="335" y1="692" x2="355" y2="888" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1986F2" />
+      <stop offset="48%" stop-color="#157FEB" />
+      <stop offset="82%" stop-color="#0E6FD9" />
+      <stop offset="100%" stop-color="#0756BA" />
+    </linearGradient>
+    <linearGradient id="torso-on-arm-sh" x1="472" y1="785" x2="395" y2="775" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#04449A" stop-opacity="0.68" />
+      <stop offset="48%" stop-color="#0653B3" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#147EEB" stop-opacity="0.0" />
+    </linearGradient>
+    <linearGradient id="phone-on-arm-sh" x1="255" y1="702" x2="288" y2="778" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#044398" stop-opacity="0.64" />
+      <stop offset="52%" stop-color="#0753B3" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#147EEB" stop-opacity="0.0" />
+    </linearGradient>
+    <clipPath id="arm-clip">
+      <path d="M 518.00 668.00 C 482.00 694.00, 452.00 705.00, 422.00 704.00 C 392.00 703.00, 368.00 688.00, 342.00 655.00 L 194.00 712.00 C 214.00 768.00, 252.00 834.00, 318.00 868.00 C 372.00 894.00, 438.00 892.00, 505.00 868.00 Z" />
+    </clipPath>
+  </defs>
+  <path id="left-arm" fill="url(#arm-tube-3d)" d="M 518.00 668.00 C 482.00 694.00, 452.00 705.00, 422.00 704.00 C 392.00 703.00, 368.00 688.00, 342.00 655.00 L 194.00 712.00 C 214.00 768.00, 252.00 834.00, 318.00 868.00 C 372.00 894.00, 438.00 892.00, 505.00 868.00 Z" />
+  <path id="arm-torso-shadow" clip-path="url(#arm-clip)" fill="url(#torso-on-arm-sh)" d="M 518.00 668.00 C 482.00 694.00, 452.00 705.00, 422.00 704.00 C 392.00 703.00, 368.00 688.00, 342.00 655.00 L 194.00 712.00 C 214.00 768.00, 252.00 834.00, 318.00 868.00 C 372.00 894.00, 438.00 892.00, 505.00 868.00 Z" />
+  <path id="arm-phone-shadow" clip-path="url(#arm-clip)" fill="url(#phone-on-arm-sh)" d="M 518.00 668.00 C 482.00 694.00, 452.00 705.00, 422.00 704.00 C 392.00 703.00, 368.00 688.00, 342.00 655.00 L 194.00 712.00 C 214.00 768.00, 252.00 834.00, 318.00 868.00 C 372.00 894.00, 438.00 892.00, 505.00 868.00 Z" />
+</svg>

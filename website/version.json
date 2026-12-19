@@ -1,8 +1,8 @@
 {
-  "version": "2.0.2",
-  "buildNumber": 20002,
+  "version": "2.0.3",
+  "buildNumber": 20003,
   "downloadUrl": "https://github.com/bi-boo/luobi-nextype/releases/latest",
-  "releaseNotes": "1. 断网、电脑休眠或服务器重启后，电脑端和手机端都会自己连回来，不用再重启应用\n2. 手机切换 Wi‑Fi 和移动网络、或从后台回到前台时，立即恢复连接\n3. Mac：减少钥匙串授权弹窗；更新后不用再重新勾选辅助功能权限\n4. 电脑端和 Android 在设置里提示有新版本\n5. 从 2.0.0 或 2.0.1 升级不需要重新配对",
-  "releaseDate": "2026-12-08",
+  "releaseNotes": "1. 全平台换装全新立体应用图标（macOS、iOS 多层液态玻璃图标、Android、Windows 与官网同步更新）\n2. 从 2.0.x 升级不需要重新配对",
+  "releaseDate": "2026-12-19",
   "minVersion": "2.0.0"
 }

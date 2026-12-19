@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="visor-under-grad" x1="432" y1="364" x2="454" y2="432" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#BF770D" />
+      <stop offset="48%" stop-color="#D48B14" />
+      <stop offset="100%" stop-color="#E39E1B" />
+    </linearGradient>
+  </defs>
+  <path id="cap-visor-underside" fill="url(#visor-under-grad)" d="M 373.00 379.50 C 394.00 355.00, 464.00 355.00, 526.00 384.00 L 526.00 434.00 C 464.00 436.50, 395.00 424.50, 373.00 379.50 Z" />
+</svg>
